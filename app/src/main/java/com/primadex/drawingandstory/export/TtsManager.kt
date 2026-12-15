@@ -105,64 +105,33 @@ object PiperAudioCache {
 }
 
 /**
- * Chunked Offline Piper TTS Engine (via sherpa-onnx) supporting 4 bundled voices:
- * English Male/Female & Hindi Male/Female, with exact-duration PCM playback,
- * Audio-Completion Gate tracking (`isSpeaking`), and Android system TTS fallback.
+ * Process-wide serialized owner of the native sherpa-onnx OfflineTts instance.
+ * Keeping native model lifetime here prevents UI `DisposableEffect.onDispose` from
+ * calling `OfflineTts.free()` while another coroutine is mid-`generate()` (which
+ * otherwise triggers `FORTIFY: pthread_mutex_lock called on a destroyed mutex`).
  */
-class TtsManager(context: Context) {
-
-    private val appContext = context.applicationContext
-    private val engineMutex = Mutex()
+private object SharedPiperEngine {
+    val mutex = Mutex()
     private var loadedVoice: PiperVoice? = null
     private var offlineTts: OfflineTts? = null
 
-    private val playbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var playJob: Job? = null
-    private var activeTrack: AudioTrack? = null
-    private val stopRequested = AtomicBoolean(false)
-    private val playGeneration = AtomicLong(0L)
-
-    @Volatile
-    var isSpeaking: Boolean = false
-        private set
-
-    // System TTS fallback if native Piper fails to load on an unsupported ABI
-    private var fallbackTts: TextToSpeech? = null
-    @Volatile
-    private var fallbackReady = false
-    private val fallbackLock = Object()
-
-    private fun ensureFallbackInit(language: TtsLanguage): Boolean {
-        if (fallbackTts == null) {
-            fallbackTts = TextToSpeech(appContext) { status ->
-                if (status == TextToSpeech.SUCCESS) {
-                    fallbackReady = true
-                }
-                synchronized(fallbackLock) { fallbackLock.notifyAll() }
-            }
-        }
-        if (!fallbackReady) {
-            val deadline = System.currentTimeMillis() + 5000L
-            synchronized(fallbackLock) {
-                while (!fallbackReady) {
-                    val left = deadline - System.currentTimeMillis()
-                    if (left <= 0) break
-                    try { fallbackLock.wait(left) } catch (_: InterruptedException) { break }
-                }
-            }
-        }
-        if (fallbackReady) {
-            val locale = if (language == TtsLanguage.HINDI) Locale.forLanguageTag("hi-IN") else Locale.US
-            fallbackTts?.setLanguage(locale)
-        }
-        return fallbackReady
+    suspend fun ensureEngine(appContext: Context, voice: PiperVoice): OfflineTts? = mutex.withLock {
+        ensureEngineLocked(appContext, voice)
     }
 
-    suspend fun preloadVoice(voice: PiperVoice): Boolean = withContext(Dispatchers.IO) {
-        ensureEngine(voice) != null
+    suspend fun synthesizeChunk(
+        appContext: Context,
+        voice: PiperVoice,
+        chunk: String,
+        speed: Float
+    ): Pair<Int, FloatArray>? = mutex.withLock {
+        val engine = ensureEngineLocked(appContext, voice) ?: return@withLock null
+        val sampleRate = engine.sampleRate().coerceAtLeast(16000)
+        val generated = engine.generate(text = chunk, sid = 0, speed = speed.coerceIn(0.6f, 1.8f))
+        sampleRate to generated.samples
     }
 
-    private suspend fun ensureEngine(voice: PiperVoice): OfflineTts? = engineMutex.withLock {
+    private fun ensureEngineLocked(appContext: Context, voice: PiperVoice): OfflineTts? {
         if (loadedVoice == voice && offlineTts != null) return offlineTts
 
         return try {
@@ -222,6 +191,86 @@ class TtsManager(context: Context) {
             Log.e("PiperTTS", "Failed to initialize Piper voice ${voice.id}", t)
             null
         }
+    }
+
+    private fun copyAssetDir(assets: AssetManager, assetPath: String, destDir: File) {
+        val list = assets.list(assetPath) ?: return
+        if (list.isEmpty()) {
+            copyAssetFile(assets, assetPath, destDir)
+            return
+        }
+        destDir.mkdirs()
+        for (child in list) {
+            copyAssetDir(assets, "$assetPath/$child", File(destDir, child))
+        }
+    }
+
+    private fun copyAssetFile(assets: AssetManager, assetPath: String, destFile: File) {
+        destFile.parentFile?.mkdirs()
+        assets.open(assetPath).use { input ->
+            FileOutputStream(destFile).use { output ->
+                input.copyTo(output, bufferSize = 32 * 1024)
+            }
+        }
+    }
+}
+
+/**
+ * Chunked Offline Piper TTS Engine (via sherpa-onnx) supporting 4 bundled voices:
+ * English Male/Female & Hindi Male/Female, with exact-duration PCM playback,
+ * Audio-Completion Gate tracking (`isSpeaking`), and Android system TTS fallback.
+ */
+class TtsManager(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val isShutdown = AtomicBoolean(false)
+
+    private val playbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var playJob: Job? = null
+    private var activeTrack: AudioTrack? = null
+    private val stopRequested = AtomicBoolean(false)
+    private val playGeneration = AtomicLong(0L)
+
+    @Volatile
+    var isSpeaking: Boolean = false
+        private set
+
+    // System TTS fallback if native Piper fails to load on an unsupported ABI
+    private var fallbackTts: TextToSpeech? = null
+    @Volatile
+    private var fallbackReady = false
+    private val fallbackLock = Object()
+
+    private fun ensureFallbackInit(language: TtsLanguage): Boolean {
+        if (isShutdown.get()) return false
+        if (fallbackTts == null) {
+            fallbackTts = TextToSpeech(appContext) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    fallbackReady = true
+                }
+                synchronized(fallbackLock) { fallbackLock.notifyAll() }
+            }
+        }
+        if (!fallbackReady) {
+            val deadline = System.currentTimeMillis() + 5000L
+            synchronized(fallbackLock) {
+                while (!fallbackReady) {
+                    val left = deadline - System.currentTimeMillis()
+                    if (left <= 0) break
+                    try { fallbackLock.wait(left) } catch (_: InterruptedException) { break }
+                }
+            }
+        }
+        if (fallbackReady) {
+            val locale = if (language == TtsLanguage.HINDI) Locale.forLanguageTag("hi-IN") else Locale.US
+            fallbackTts?.setLanguage(locale)
+        }
+        return fallbackReady
+    }
+
+    suspend fun preloadVoice(voice: PiperVoice): Boolean = withContext(Dispatchers.IO) {
+        if (isShutdown.get()) return@withContext false
+        SharedPiperEngine.ensureEngine(appContext, voice) != null
     }
 
     /**
@@ -368,6 +417,7 @@ class TtsManager(context: Context) {
         speed: Float = 1.0f,
         cacheDir: File
     ): PcmData? = withContext(Dispatchers.Default) {
+        if (isShutdown.get()) return@withContext null
         val clean = text.trim()
         if (clean.isEmpty()) return@withContext null
 
@@ -376,32 +426,45 @@ class TtsManager(context: Context) {
         val chunks = chunkText(clean)
         if (chunks.isEmpty()) return@withContext null
 
-        val engine = ensureEngine(voice)
-        if (engine != null) {
-            val sampleRate = engine.sampleRate().coerceAtLeast(16000)
-            val out = ByteArrayOutputStream()
-            val gapBytes = ByteArray(((sampleRate * 0.09f).toInt()) * 2)
+        var detectedSampleRate = 22050
+        val out = ByteArrayOutputStream()
+        var piperFailed = false
 
-            for ((idx, chunk) in chunks.withIndex()) {
-                val generated = engineMutex.withLock {
-                    engine.generate(text = chunk, sid = 0, speed = speed.coerceIn(0.6f, 1.8f))
-                }
-                val pcm = floatsToPcm16(generated.samples)
-                if (pcm.isNotEmpty()) {
-                    out.write(pcm)
-                    if (idx < chunks.lastIndex) out.write(gapBytes)
+        for ((idx, chunk) in chunks.withIndex()) {
+            if (!isActive || isShutdown.get()) return@withContext null
+            val res = try {
+                SharedPiperEngine.synthesizeChunk(appContext, voice, chunk, speed)
+            } catch (t: Throwable) {
+                Log.e("PiperTTS", "Native synthesizeChunk failed", t)
+                null
+            }
+            if (res == null) {
+                piperFailed = true
+                break
+            }
+            val (sr, samples) = res
+            detectedSampleRate = sr
+            val pcm = floatsToPcm16(samples)
+            if (pcm.isNotEmpty()) {
+                out.write(pcm)
+                if (idx < chunks.lastIndex) {
+                    val gapBytes = ByteArray(((sr * 0.09f).toInt()) * 2)
+                    out.write(gapBytes)
                 }
             }
+        }
+
+        if (!piperFailed) {
             val all = out.toByteArray()
             if (all.isNotEmpty()) {
-                val result = PcmData(sampleRate = sampleRate, channels = 1, bytesPerSample = 2, data = all)
+                val result = PcmData(sampleRate = detectedSampleRate, channels = 1, bytesPerSample = 2, data = all)
                 PiperAudioCache.put(voice, clean, speed, result)
                 return@withContext result
             }
         }
 
         // System TTS fallback
-        if (!ensureFallbackInit(voice.language)) return@withContext null
+        if (isShutdown.get() || !ensureFallbackInit(voice.language)) return@withContext null
         val outFile = File(cacheDir, "fallback_tts_${System.currentTimeMillis()}.wav")
         val ok = synthesizeFallbackToFile(clean, outFile, speed)
         val parsed = if (ok) WavUtils.parseWav(outFile) else null
@@ -461,11 +524,9 @@ class TtsManager(context: Context) {
     }
 
     fun shutdown() {
+        isShutdown.set(true)
         stop()
         playbackScope.cancel()
-        try { offlineTts?.free() } catch (_: Exception) {}
-        offlineTts = null
-        loadedVoice = null
         try { fallbackTts?.stop(); fallbackTts?.shutdown() } catch (_: Exception) {}
         fallbackTts = null
     }
@@ -478,26 +539,5 @@ class TtsManager(context: Context) {
             buf.putShort(clamped.toShort())
         }
         return buf.array()
-    }
-
-    private fun copyAssetDir(assets: AssetManager, assetPath: String, destDir: File) {
-        val list = assets.list(assetPath) ?: return
-        if (list.isEmpty()) {
-            copyAssetFile(assets, assetPath, destDir)
-            return
-        }
-        destDir.mkdirs()
-        for (child in list) {
-            copyAssetDir(assets, "$assetPath/$child", File(destDir, child))
-        }
-    }
-
-    private fun copyAssetFile(assets: AssetManager, assetPath: String, destFile: File) {
-        destFile.parentFile?.mkdirs()
-        assets.open(assetPath).use { input ->
-            FileOutputStream(destFile).use { output ->
-                input.copyTo(output, bufferSize = 32 * 1024)
-            }
-        }
     }
 }

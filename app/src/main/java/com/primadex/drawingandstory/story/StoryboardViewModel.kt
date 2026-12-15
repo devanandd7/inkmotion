@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.primadex.drawingandstory.BuildConfig
 import com.primadex.drawingandstory.export.PiperVoice
 import com.primadex.drawingandstory.export.TtsLanguage
+import com.primadex.drawingandstory.telemetry.InkMotionTelemetry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,25 +36,13 @@ val AI_MODELS = listOf(
         id = "deepseek-flash",
         name = "DeepSeek Flash",
         description = "Ultra-fast cloud DeepSeek V4.1 Flash for rich structured scripts",
-        badge = "FLASH"
+        badge = "CLOUD"
     ),
     AiModelOption(
-        id = "spark-4b",
-        name = "Spark 4B",
-        description = "Fast LLM Hub model (~10 tok/s)",
-        badge = "FAST"
-    ),
-    AiModelOption(
-        id = "gemma-12b",
-        name = "Gemma 12B",
-        description = "Balanced depth, clear teaching flow & structure",
-        badge = "BALANCED"
-    ),
-    AiModelOption(
-        id = "mimo-9b",
-        name = "MiMo 9B",
-        description = "Rich creative storytelling & detailed scenes",
-        badge = "CREATIVE"
+        id = "gemma4-e2b-local",
+        name = "Gemma 4 E2B",
+        description = "Offline on-device LiteRT-LM model (free, private, user-downloaded)",
+        badge = "LOCAL"
     )
 )
 
@@ -84,33 +73,40 @@ data class ChatEntry(
     val attachedFileName: String? = null,
     val voiceId: String? = null,
     val story: Story? = null,
-    val isError: Boolean = false
+    val isError: Boolean = false,
+    val sourcePrompt: String? = null
 )
 
-const val AI_BASE_URL = "https://devanandutkarsh7--llm-hub-hub-web.us-east.modal.run/"
 const val DEEPSEEK_BASE_URL = "https://api.deepseek.com/"
 
 data class StoryboardState(
     val sessionId: String = UUID.randomUUID().toString(),
     val sessions: List<SavedChatSession> = emptyList(),
+    val creations: List<CreationRecord> = emptyList(),
     val currentStory: Story? = null,
     val isLoading: Boolean = false,
+    val isGeneratingVideo: Boolean = true,
     val loadingStatus: String = "",
     val error: String? = null,
     val selectedModel: String = AI_MODELS.first().id,
     val selectedVoice: PiperVoice = PiperVoice.EN_FEMALE,
     val selectedDuration: DurationPreset = DurationPreset.S60,
+    val inputMode: InputMode = InputMode.AUTO,
     val speedMultiplier: Float = 1f,
     val autoPlayMuted: Boolean = true,
     val attachedFileName: String? = null,
     val attachedFileContent: String? = null,
     val lastTopic: String = "",
-    val chatFeed: List<ChatEntry> = emptyList()
+    val chatFeed: List<ChatEntry> = emptyList(),
+    val pendingQueue: List<PendingQueryTask> = emptyList()
 )
 
 class StoryboardViewModel(application: Application) : AndroidViewModel(application) {
 
     private val store = InkMotionStore(application)
+    private val localLlm = LocalLlmManager(application)
+    val localModelState: StateFlow<LocalModelState> = localLlm.state
+
     private val _state = MutableStateFlow(loadInitialState())
     val state: StateFlow<StoryboardState> = _state.asStateFlow()
 
@@ -119,13 +115,6 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
         .readTimeout(360, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .build()
-
-    private val hubService: AiService = Retrofit.Builder()
-        .baseUrl(AI_BASE_URL)
-        .client(httpClient)
-        .addConverterFactory(GsonConverterFactory.create())
-        .build()
-        .create(AiService::class.java)
 
     private val deepSeekService: DeepSeekService = Retrofit.Builder()
         .baseUrl(DEEPSEEK_BASE_URL)
@@ -137,20 +126,28 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
     private fun loadInitialState(): StoryboardState {
         val settings = store.loadSettings()
         val sessions = store.loadSessions()
+        val creations = store.loadCreations()
+        val pending = store.loadPendingQueue()
         val latest = sessions.firstOrNull()
-        val defaultModel = if (settings.selectedModelId == "spark-4b" && BuildConfig.DEEPSEEK_API_KEY.isNotBlank()) {
+        val validIds = AI_MODELS.map { it.id }.toSet()
+        val defaultModel = if (settings.selectedModelId in validIds) {
+            settings.selectedModelId
+        } else {
             "deepseek-flash"
-        } else settings.selectedModelId
+        }
         return StoryboardState(
             sessionId = latest?.id ?: UUID.randomUUID().toString(),
             sessions = sessions,
+            creations = creations,
             currentStory = latest?.entries?.lastOrNull { it.story != null }?.story,
             selectedModel = defaultModel,
             selectedVoice = settings.selectedVoice,
             selectedDuration = settings.selectedDuration,
+            inputMode = settings.inputMode,
             speedMultiplier = settings.speedMultiplier,
             autoPlayMuted = settings.autoPlayMuted,
-            chatFeed = latest?.entries ?: emptyList()
+            chatFeed = latest?.entries ?: emptyList(),
+            pendingQueue = pending
         )
     }
 
@@ -161,6 +158,7 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                 selectedModelId = s.selectedModel,
                 selectedVoice = s.selectedVoice,
                 selectedDuration = s.selectedDuration,
+                inputMode = s.inputMode,
                 speedMultiplier = s.speedMultiplier,
                 autoPlayMuted = s.autoPlayMuted
             )
@@ -185,18 +183,66 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
         store.saveSessions(merged)
     }
 
+    private fun recordCreation(
+        prompt: String,
+        modelLabel: String,
+        voiceId: String,
+        story: Story
+    ) {
+        val newRecord = CreationRecord(
+            id = UUID.randomUUID().toString(),
+            title = story.title,
+            prompt = prompt,
+            modelLabel = modelLabel,
+            voiceId = voiceId,
+            createdAtMs = System.currentTimeMillis(),
+            story = story
+        )
+        val updated = (listOf(newRecord) + _state.value.creations).take(50)
+        _state.update { it.copy(creations = updated) }
+        store.saveCreations(updated)
+    }
+
     fun selectModel(modelId: String) {
-        _state.update { it.copy(selectedModel = modelId, error = null) }
+        val resolved = if (AI_MODELS.any { it.id == modelId }) modelId else "deepseek-flash"
+        _state.update { it.copy(selectedModel = resolved, error = null) }
+        InkMotionTelemetry.trackActivity("model_changed", "model=$resolved")
         persistSettings()
+    }
+
+    fun startLocalModelDownload(urlOverride: String? = null) {
+        localLlm.startDownload(urlOverride)
+    }
+
+    fun pauseLocalModelDownload() {
+        localLlm.pauseOrCancelDownload()
+    }
+
+    fun importLocalModel(uri: Uri) {
+        localLlm.importLocalModel(uri)
+    }
+
+    fun deleteLocalModel() {
+        viewModelScope.launch { localLlm.deleteModel() }
+    }
+
+    fun unloadLocalModel() {
+        viewModelScope.launch { localLlm.unloadEngine() }
     }
 
     fun selectVoice(voice: PiperVoice) {
         _state.update { it.copy(selectedVoice = voice, error = null) }
+        InkMotionTelemetry.trackActivity("voice_changed", "voice=${voice.id}")
         persistSettings()
     }
 
     fun selectDuration(preset: DurationPreset) {
         _state.update { it.copy(selectedDuration = preset, error = null) }
+        persistSettings()
+    }
+
+    fun setInputMode(mode: InputMode) {
+        _state.update { it.copy(inputMode = mode, error = null) }
         persistSettings()
     }
 
@@ -208,6 +254,37 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
     fun setAutoPlayMuted(muted: Boolean) {
         _state.update { it.copy(autoPlayMuted = muted) }
         persistSettings()
+    }
+
+    fun openCreation(creation: CreationRecord) {
+        val voiceEntry = ChatEntry(
+            isUser = true,
+            text = creation.prompt.ifBlank { creation.title },
+            sourcePrompt = creation.prompt.ifBlank { creation.title }
+        )
+        val videoEntry = ChatEntry(
+            isUser = false,
+            text = "Saved Creation • ${creation.story.scenes.size} scenes",
+            modelLabel = creation.modelLabel,
+            voiceId = creation.voiceId,
+            story = creation.story,
+            sourcePrompt = creation.prompt.ifBlank { creation.title }
+        )
+        _state.update { s ->
+            s.copy(
+                sessionId = UUID.randomUUID().toString(),
+                currentStory = creation.story,
+                lastTopic = creation.title,
+                error = null,
+                chatFeed = listOf(voiceEntry, videoEntry)
+            )
+        }
+    }
+
+    fun deleteCreation(creationId: String) {
+        val remaining = _state.value.creations.filter { it.id != creationId }
+        _state.update { it.copy(creations = remaining) }
+        store.saveCreations(remaining)
     }
 
     fun startNewChat() {
@@ -289,13 +366,18 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
             DemoPreset.PHOTOSYNTHESIS ->
                 if (voice.language == TtsLanguage.HINDI) buildHindiPhotosynthesisDemo() else buildEnglishPhotosynthesisDemo()
         }
-        val userEntry = ChatEntry(isUser = true, text = "Demo: ${demo.title}")
+        val userEntry = ChatEntry(
+            isUser = true,
+            text = "Demo: ${demo.title}",
+            sourcePrompt = demo.title
+        )
         val assistantEntry = ChatEntry(
             isUser = false,
             text = "Your video is ready!",
             modelLabel = preset.title,
             voiceId = voice.id,
-            story = demo
+            story = demo,
+            sourcePrompt = demo.title
         )
         _state.update { s ->
             s.copy(
@@ -306,16 +388,98 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                 chatFeed = s.chatFeed + userEntry + assistantEntry
             )
         }
+        recordCreation(demo.title, preset.title, voice.id, demo)
+        InkMotionTelemetry.trackWorkingGeneration(isVideo = true, latencyMs = 0L, modelId = preset.name, isDemo = true)
         persistCurrentSession()
     }
 
+    fun queuePendingQuery(
+        topicOrScript: String,
+        editUserEntryId: Long? = null,
+        retryEntryId: Long? = null,
+        convertEntryId: Long? = null
+    ) {
+        val snapshot = _state.value
+        val typed = topicOrScript.trim()
+        val fileContent = snapshot.attachedFileContent?.trim()
+        val fileName = snapshot.attachedFileName
+        if (typed.isEmpty() && fileContent.isNullOrEmpty() && retryEntryId == null && convertEntryId == null) {
+            _state.update { it.copy(error = "Please enter a message, topic, or upload a file.") }
+            return
+        }
+        val task = PendingQueryTask(
+            text = typed,
+            attachedFileName = fileName,
+            attachedFileContent = fileContent,
+            inputMode = snapshot.inputMode,
+            editUserEntryId = editUserEntryId,
+            retryEntryId = retryEntryId,
+            convertEntryId = convertEntryId
+        )
+        val updated = (snapshot.pendingQueue + task).takeLast(5)
+        store.savePendingQueue(updated)
+        _state.update {
+            it.copy(
+                pendingQueue = updated,
+                attachedFileName = null,
+                attachedFileContent = null,
+                error = null
+            )
+        }
+        InkMotionTelemetry.trackActivity("query_queued_for_auth", "len=${typed.length}")
+    }
+
+    fun clearPendingQueue() {
+        store.savePendingQueue(emptyList())
+        _state.update { it.copy(pendingQueue = emptyList()) }
+    }
+
+    fun flushPendingQueue() {
+        val currentQueue = _state.value.pendingQueue
+        if (currentQueue.isEmpty() || _state.value.isLoading) return
+
+        // Execute the earliest task first; any extra queued items remain or get consumed cleanly
+        val task = currentQueue.first()
+        val remaining = currentQueue.drop(1)
+        store.savePendingQueue(remaining)
+        _state.update {
+            it.copy(
+                pendingQueue = remaining,
+                inputMode = task.inputMode,
+                attachedFileName = task.attachedFileName ?: it.attachedFileName,
+                attachedFileContent = task.attachedFileContent ?: it.attachedFileContent
+            )
+        }
+
+        when {
+            task.retryEntryId != null -> {
+                val entry = _state.value.chatFeed.firstOrNull { it.id == task.retryEntryId }
+                if (entry != null) retryEntry(entry) else sendMessage(task.text)
+            }
+            task.convertEntryId != null -> {
+                val entry = _state.value.chatFeed.firstOrNull { it.id == task.convertEntryId }
+                if (entry != null) convertTextToVideo(entry) else sendMessage(task.text)
+            }
+            task.editUserEntryId != null -> {
+                editAndRegenerate(task.editUserEntryId, task.text)
+            }
+            else -> {
+                sendMessage(task.text)
+            }
+        }
+    }
+
     fun generateStory(topicOrScript: String) {
+        sendMessage(topicOrScript)
+    }
+
+    fun sendMessage(topicOrScript: String) {
         val typed = topicOrScript.trim()
         val fileContent = _state.value.attachedFileContent?.trim().orEmpty()
         val fileName = _state.value.attachedFileName
 
         if (typed.isEmpty() && fileContent.isEmpty()) {
-            _state.update { it.copy(error = "Please enter a topic, paste a script, or upload a file.") }
+            _state.update { it.copy(error = "Please enter a message, topic, or upload a file.") }
             return
         }
 
@@ -333,11 +497,17 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
         val modelOpt = AI_MODELS.firstOrNull { it.id == snapshot.selectedModel } ?: AI_MODELS.first()
         val voice = snapshot.selectedVoice
         val duration = snapshot.selectedDuration
+        val generateVideo = shouldGenerateVideo(typed, fileContent.isNotEmpty(), snapshot.inputMode)
 
         _state.update { s ->
             s.copy(
                 isLoading = true,
-                loadingStatus = "Generating ${duration.label} script with ${modelOpt.name}...",
+                isGeneratingVideo = generateVideo,
+                loadingStatus = if (generateVideo) {
+                    "Generating ${duration.label} script with ${modelOpt.name}..."
+                } else {
+                    "Thinking with ${modelOpt.name}..."
+                },
                 error = null,
                 lastTopic = displayUserText,
                 attachedFileName = null,
@@ -345,13 +515,237 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                 chatFeed = s.chatFeed + ChatEntry(
                     isUser = true,
                     text = displayUserText,
-                    attachedFileName = fileName
+                    attachedFileName = fileName,
+                    sourcePrompt = combinedInput
+                )
+            )
+        }
+        InkMotionTelemetry.trackActivity(
+            "prompt_sent",
+            "mode=${snapshot.inputMode.name}, video=$generateVideo, model=${modelOpt.id}, voice=${voice.id}, dur=${duration.label}"
+        )
+        persistCurrentSession()
+
+        if (generateVideo) {
+            launchVideoGeneration(
+                combinedInput = combinedInput,
+                displayUserText = displayUserText,
+                modelOpt = modelOpt,
+                voice = voice,
+                duration = duration,
+                replaceEntryId = null
+            )
+        } else {
+            launchChatReply(
+                combinedInput = combinedInput,
+                modelOpt = modelOpt,
+                voice = voice,
+                replaceEntryId = null
+            )
+        }
+    }
+
+    fun retryEntry(entry: ChatEntry) {
+        if (_state.value.isLoading) return
+        InkMotionTelemetry.trackRetryOrEdit(isEdit = false)
+        val feed = _state.value.chatFeed
+        val idx = feed.indexOfFirst { it.id == entry.id }
+        val precedingUser = if (idx > 0) {
+            feed.subList(0, idx).lastOrNull { it.isUser }
+        } else {
+            feed.lastOrNull { it.isUser }
+        }
+        val prompt = entry.sourcePrompt
+            ?: precedingUser?.sourcePrompt
+            ?: precedingUser?.text
+            ?: _state.value.lastTopic
+        if (prompt.isBlank()) return
+
+        val snapshot = _state.value
+        val modelOpt = AI_MODELS.firstOrNull { it.id == snapshot.selectedModel } ?: AI_MODELS.first()
+        val voice = snapshot.selectedVoice
+        val duration = snapshot.selectedDuration
+        val shouldVideo = entry.story != null || entry.isError ||
+            shouldGenerateVideo(prompt, hasAttachment = false, mode = snapshot.inputMode)
+
+        _state.update { s ->
+            s.copy(
+                isLoading = true,
+                isGeneratingVideo = shouldVideo,
+                loadingStatus = if (shouldVideo) {
+                    "Regenerating ${duration.label} video with ${modelOpt.name}..."
+                } else {
+                    "Retrying chat with ${modelOpt.name}..."
+                },
+                error = null
+            )
+        }
+
+        if (shouldVideo) {
+            launchVideoGeneration(
+                combinedInput = prompt,
+                displayUserText = precedingUser?.text ?: prompt,
+                modelOpt = modelOpt,
+                voice = voice,
+                duration = duration,
+                replaceEntryId = entry.id
+            )
+        } else {
+            launchChatReply(
+                combinedInput = prompt,
+                modelOpt = modelOpt,
+                voice = voice,
+                replaceEntryId = entry.id
+            )
+        }
+    }
+
+    fun editAndRegenerate(userEntryId: Long, editedText: String) {
+        val cleanText = editedText.trim()
+        if (cleanText.isEmpty() || _state.value.isLoading) return
+        InkMotionTelemetry.trackRetryOrEdit(isEdit = true)
+
+        val feed = _state.value.chatFeed
+        val idx = feed.indexOfFirst { it.id == userEntryId }
+        if (idx < 0) {
+            sendMessage(cleanText)
+            return
+        }
+
+        val oldUser = feed[idx]
+        val oldAssistant = feed.getOrNull(idx + 1)
+        val trimmedPrefix = feed.take(idx)
+
+        val snapshot = _state.value
+        val modelOpt = AI_MODELS.firstOrNull { it.id == snapshot.selectedModel } ?: AI_MODELS.first()
+        val voice = snapshot.selectedVoice
+        val duration = snapshot.selectedDuration
+        val generateVideo = when (snapshot.inputMode) {
+            InputMode.VIDEO -> true
+            InputMode.CHAT -> false
+            InputMode.AUTO -> shouldGenerateVideo(cleanText, oldUser.attachedFileName != null, InputMode.AUTO) ||
+                (oldAssistant?.story != null && !cleanText.endsWith("?"))
+        }
+
+        val updatedUserEntry = oldUser.copy(
+            text = cleanText,
+            sourcePrompt = cleanText
+        )
+
+        _state.update { s ->
+            s.copy(
+                isLoading = true,
+                isGeneratingVideo = generateVideo,
+                loadingStatus = if (generateVideo) {
+                    "Generating ${duration.label} script with ${modelOpt.name}..."
+                } else {
+                    "Thinking with ${modelOpt.name}..."
+                },
+                error = null,
+                lastTopic = cleanText,
+                chatFeed = trimmedPrefix + updatedUserEntry
+            )
+        }
+        persistCurrentSession()
+
+        if (generateVideo) {
+            launchVideoGeneration(
+                combinedInput = cleanText,
+                displayUserText = cleanText,
+                modelOpt = modelOpt,
+                voice = voice,
+                duration = duration,
+                replaceEntryId = null
+            )
+        } else {
+            launchChatReply(
+                combinedInput = cleanText,
+                modelOpt = modelOpt,
+                voice = voice,
+                replaceEntryId = null
+            )
+        }
+    }
+
+    fun convertTextToVideo(assistantEntry: ChatEntry) {
+        if (_state.value.isLoading) return
+        val feed = _state.value.chatFeed
+        val idx = feed.indexOfFirst { it.id == assistantEntry.id }
+        val precedingUser = if (idx > 0) feed.subList(0, idx).lastOrNull { it.isUser } else null
+        val topic = precedingUser?.text ?: assistantEntry.sourcePrompt ?: "Whiteboard Explainer"
+        val combined = buildString {
+            append("Topic: ").append(topic)
+            append("\n\nReference Notes:\n").append(assistantEntry.text.take(2500))
+        }
+        val snapshot = _state.value
+        val modelOpt = AI_MODELS.firstOrNull { it.id == snapshot.selectedModel } ?: AI_MODELS.first()
+        val voice = snapshot.selectedVoice
+        val duration = snapshot.selectedDuration
+
+        _state.update { s ->
+            s.copy(
+                isLoading = true,
+                isGeneratingVideo = true,
+                loadingStatus = "Creating ${duration.label} video from chat...",
+                error = null,
+                chatFeed = s.chatFeed + ChatEntry(
+                    isUser = true,
+                    text = "Create whiteboard video: $topic",
+                    sourcePrompt = combined
                 )
             )
         }
         persistCurrentSession()
 
+        launchVideoGeneration(
+            combinedInput = combined,
+            displayUserText = topic,
+            modelOpt = modelOpt,
+            voice = voice,
+            duration = duration,
+            replaceEntryId = null
+        )
+    }
+
+    private fun shouldGenerateVideo(typed: String, hasAttachment: Boolean, mode: InputMode): Boolean {
+        if (hasAttachment) return true
+        return when (mode) {
+            InputMode.VIDEO -> true
+            InputMode.CHAT -> false
+            InputMode.AUTO -> {
+                val lower = typed.lowercase().trim()
+                val explicitVideoKeywords = listOf(
+                    "video", "animate", "animation", "whiteboard", "storyboard",
+                    "reel", "shorts", "bnao", "banao", "banado", "bana do",
+                    "create video", "make video", "generate video", "draw "
+                )
+                if (explicitVideoKeywords.any { lower.contains(it) }) return true
+
+                val greetingOrChatStarters = listOf(
+                    "hi", "hello", "hey", "hlo", "hy", "namaste", "thanks", "thank you",
+                    "ok", "okay", "good", "can you", "kya ", "kya?", "who are you",
+                    "what can you", "help me", "chat", "tell me", "why ", "how are"
+                )
+                val isShortGreeting = lower.length <= 22 && greetingOrChatStarters.any { lower == it || lower.startsWith("$it ") }
+                val isQuestion = lower.endsWith("?") || lower.startsWith("what ") ||
+                    lower.startsWith("why ") || lower.startsWith("who ") ||
+                    lower.startsWith("can ") || lower.startsWith("kaise ") || lower.startsWith("kya ")
+
+                !(isShortGreeting || isQuestion)
+            }
+        }
+    }
+
+    private fun launchVideoGeneration(
+        combinedInput: String,
+        displayUserText: String,
+        modelOpt: AiModelOption,
+        voice: PiperVoice,
+        duration: DurationPreset,
+        replaceEntryId: Long?
+    ) {
         viewModelScope.launch {
+            val startedMs = System.currentTimeMillis()
             try {
                 val systemPrompt = buildSystemPrompt(voice.language, duration)
                 val userPrompt = buildString {
@@ -365,43 +759,30 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                     append("- Output valid JSON only.")
                 }
 
-                val isDeepSeek = modelOpt.id == "deepseek-flash"
-                val maxTok = if (isDeepSeek) {
-                    10000
+                val isLocal = modelOpt.id == "gemma4-e2b-local"
+                val raw = if (isLocal) {
+                    _state.update { it.copy(loadingStatus = "Running Gemma 4 E2B locally (offline)...") }
+                    localLlm.generateText(systemPrompt, userPrompt, temperature = 0.5)
                 } else {
-                    when (duration) {
-                        DurationPreset.S30 -> 1500
-                        DurationPreset.S60 -> 2100
-                        DurationPreset.S90 -> 2800
-                        DurationPreset.S120 -> 3500
-                        DurationPreset.S180 -> 4400
+                    val key = BuildConfig.DEEPSEEK_API_KEY
+                    if (key.isBlank()) {
+                        throw IllegalStateException("DEEPSEEK_API_KEY missing in .env file. Rebuild after adding it.")
                     }
-                }
-
-                val request = AiRequest(
-                    model = modelOpt.id,
-                    messages = listOf(
-                        Message("system", systemPrompt),
-                        Message("user", userPrompt)
-                    ),
-                    temperature = 0.5,
-                    maxTokens = maxTok,
-                    reasoningEffort = if (isDeepSeek) "low" else null
-                )
-
-                val response = withContext(Dispatchers.IO) {
-                    if (isDeepSeek) {
-                        val key = BuildConfig.DEEPSEEK_API_KEY
-                        if (key.isBlank()) {
-                            throw IllegalStateException("DEEPSEEK_API_KEY missing in .env file. Rebuild after adding it.")
-                        }
+                    val request = AiRequest(
+                        model = modelOpt.id,
+                        messages = listOf(
+                            Message("system", systemPrompt),
+                            Message("user", userPrompt)
+                        ),
+                        temperature = 0.5,
+                        maxTokens = 10000,
+                        reasoningEffort = "low"
+                    )
+                    val response = withContext(Dispatchers.IO) {
                         deepSeekService.generateStory("Bearer $key", request)
-                    } else {
-                        hubService.generateStory(request)
                     }
+                    response.choices.firstOrNull()?.message?.content?.trim().orEmpty()
                 }
-
-                val raw = response.choices.firstOrNull()?.message?.content?.trim().orEmpty()
                 if (raw.isEmpty()) throw IllegalStateException("AI returned an empty response.")
 
                 _state.update { it.copy(loadingStatus = "Resolving SVGs, maps & formulas...") }
@@ -410,35 +791,165 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                     parseAndStructureStory(raw, displayUserText, voice.language, duration)
                 } ?: throw IllegalStateException("Could not parse AI storyboard JSON.")
 
+                val resultEntry = ChatEntry(
+                    isUser = false,
+                    text = "Your video is ready!",
+                    modelLabel = modelOpt.name,
+                    voiceId = voice.id,
+                    story = parsed,
+                    sourcePrompt = combinedInput
+                )
+
                 _state.update { s ->
+                    val nextFeed = if (replaceEntryId != null && s.chatFeed.any { it.id == replaceEntryId }) {
+                        s.chatFeed.map { if (it.id == replaceEntryId) resultEntry else it }
+                    } else {
+                        s.chatFeed + resultEntry
+                    }
                     s.copy(
                         currentStory = parsed,
                         isLoading = false,
                         loadingStatus = "",
                         error = null,
-                        chatFeed = s.chatFeed + ChatEntry(
-                            isUser = false,
-                            text = "Your video is ready!",
-                            modelLabel = modelOpt.name,
-                            voiceId = voice.id,
-                            story = parsed
-                        )
+                        chatFeed = nextFeed
                     )
                 }
+                recordCreation(displayUserText, modelOpt.name, voice.id, parsed)
+                InkMotionTelemetry.trackWorkingGeneration(
+                    isVideo = true,
+                    latencyMs = System.currentTimeMillis() - startedMs,
+                    modelId = modelOpt.id
+                )
                 persistCurrentSession()
             } catch (e: Exception) {
                 val msg = e.message ?: "Network error while contacting AI endpoint."
+                InkMotionTelemetry.trackError("VideoGeneration:${modelOpt.id}", msg, e)
+                val errorEntry = ChatEntry(
+                    isUser = false,
+                    text = "Generation failed: $msg",
+                    modelLabel = modelOpt.name,
+                    isError = true,
+                    sourcePrompt = combinedInput
+                )
                 _state.update { s ->
+                    val nextFeed = if (replaceEntryId != null && s.chatFeed.any { it.id == replaceEntryId }) {
+                        s.chatFeed.map { if (it.id == replaceEntryId) errorEntry else it }
+                    } else {
+                        s.chatFeed + errorEntry
+                    }
                     s.copy(
                         isLoading = false,
                         loadingStatus = "",
                         error = msg,
-                        chatFeed = s.chatFeed + ChatEntry(
-                            isUser = false,
-                            text = "Generation failed: $msg",
-                            modelLabel = modelOpt.name,
-                            isError = true
-                        )
+                        chatFeed = nextFeed
+                    )
+                }
+                persistCurrentSession()
+            }
+        }
+    }
+
+    private fun launchChatReply(
+        combinedInput: String,
+        modelOpt: AiModelOption,
+        voice: PiperVoice,
+        replaceEntryId: Long?
+    ) {
+        viewModelScope.launch {
+            val startedMs = System.currentTimeMillis()
+            try {
+                val historyMsgs = _state.value.chatFeed
+                    .filter { !it.isError && it.story == null && it.id != replaceEntryId }
+                    .takeLast(8)
+                    .map { Message(if (it.isUser) "user" else "assistant", it.text) }
+
+                val langHint = if (voice.language == TtsLanguage.HINDI) {
+                    "Reply naturally in clear Hindi or Hinglish/English matching the user's language."
+                } else {
+                    "Reply concisely and clearly in plain conversational text."
+                }
+                val chatSystem = """
+                    You are InkMotion AI Assistant inside a whiteboard video studio app.
+                    Users can chat with you directly OR ask you to generate whiteboard explainer videos with Piper TTS (English/Hindi), portraits, maps, formulas, and icons.
+                    $langHint
+                    Keep responses helpful, structured, and under 180 words unless the user asks for detail.
+                """.trimIndent()
+
+                val isLocal = modelOpt.id == "gemma4-e2b-local"
+                val reply = if (isLocal) {
+                    _state.update { it.copy(loadingStatus = "Chatting with Gemma 4 E2B offline...") }
+                    localLlm.generateText(chatSystem, combinedInput, temperature = 0.65)
+                } else {
+                    val key = BuildConfig.DEEPSEEK_API_KEY
+                    if (key.isBlank()) {
+                        throw IllegalStateException("DEEPSEEK_API_KEY missing in .env file.")
+                    }
+                    val messages = listOf(Message("system", chatSystem)) +
+                        (if (historyMsgs.isNotEmpty() && historyMsgs.last().role == "user") historyMsgs
+                        else historyMsgs + Message("user", combinedInput))
+
+                    val request = AiRequest(
+                        model = modelOpt.id,
+                        messages = messages,
+                        temperature = 0.65,
+                        maxTokens = 2500,
+                        reasoningEffort = "low"
+                    )
+                    val response = withContext(Dispatchers.IO) {
+                        deepSeekService.generateStory("Bearer $key", request)
+                    }
+                    response.choices.firstOrNull()?.message?.content?.trim().orEmpty()
+                }
+                    .ifBlank { null }
+                    ?: throw IllegalStateException("AI returned an empty reply.")
+
+                val assistantEntry = ChatEntry(
+                    isUser = false,
+                    text = reply,
+                    modelLabel = modelOpt.name,
+                    sourcePrompt = combinedInput
+                )
+
+                _state.update { s ->
+                    val nextFeed = if (replaceEntryId != null && s.chatFeed.any { it.id == replaceEntryId }) {
+                        s.chatFeed.map { if (it.id == replaceEntryId) assistantEntry else it }
+                    } else {
+                        s.chatFeed + assistantEntry
+                    }
+                    s.copy(
+                        isLoading = false,
+                        loadingStatus = "",
+                        error = null,
+                        chatFeed = nextFeed
+                    )
+                }
+                InkMotionTelemetry.trackWorkingGeneration(
+                    isVideo = false,
+                    latencyMs = System.currentTimeMillis() - startedMs,
+                    modelId = modelOpt.id
+                )
+                persistCurrentSession()
+            } catch (e: Exception) {
+                val msg = e.message ?: "Network error while contacting AI endpoint."
+                InkMotionTelemetry.trackError("ChatReply:${modelOpt.id}", msg, e)
+                val errorEntry = ChatEntry(
+                    isUser = false,
+                    text = "Reply failed: $msg",
+                    modelLabel = modelOpt.name,
+                    isError = true,
+                    sourcePrompt = combinedInput
+                )
+                _state.update { s ->
+                    val nextFeed = if (replaceEntryId != null && s.chatFeed.any { it.id == replaceEntryId }) {
+                        s.chatFeed.map { if (it.id == replaceEntryId) errorEntry else it }
+                    } else {
+                        s.chatFeed + errorEntry
+                    }
+                    s.copy(
+                        isLoading = false,
+                        loadingStatus = "",
+                        error = msg,
+                        chatFeed = nextFeed
                     )
                 }
                 persistCurrentSession()

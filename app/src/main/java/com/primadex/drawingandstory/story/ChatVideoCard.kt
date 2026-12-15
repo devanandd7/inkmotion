@@ -2,8 +2,16 @@ package com.primadex.drawingandstory.story
 
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -51,9 +60,11 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -109,6 +120,8 @@ fun ChatVideoCard(
     var isMuted by remember(story) { mutableStateOf(initialMuted) }
     var showControls by remember(story) { mutableStateOf(false) }
     var playbackFinished by remember(story) { mutableStateOf(false) }
+    var isFinalTouchPreparing by remember(story, voice) { mutableStateOf(true) }
+    var syncProgressLabel by remember(story, voice) { mutableStateOf("Preparing studio audio...") }
 
     var activeSceneIdx by remember(story) { mutableIntStateOf(0) }
     var sceneLocalUs by remember(story) { mutableLongStateOf(0L) }
@@ -134,9 +147,13 @@ fun ChatVideoCard(
         return sum + localUs
     }
 
-    // Build strokes & synthesize Piper TTS PCM in background (Scene 0 first)
+    // Build strokes & pre-synthesize initial Piper TTS audio during "Final Touch" overlay
+    // so video drawing & narration begin at the exact same millisecond.
     LaunchedEffect(story, voice) {
         tts.stop()
+        isPlaying = false
+        isFinalTouchPreparing = true
+        syncProgressLabel = "Preparing studio canvas..."
         scenePcms.clear()
         synthesizedIndices.clear()
         sceneDurationsUs.clear()
@@ -151,25 +168,55 @@ fun ChatVideoCard(
             StoryAnimation(context.applicationContext, story, VIDEO_CARD_W, VIDEO_CARD_H, totalDurations, drawDurations)
         }
         animation = built
+        // Show crisp preview frame behind the Final Touch magic overlay
+        built.renderScene(0, 0.22f, bitmap)
+        frameTick++
+
+        if (story.scenes.isEmpty()) {
+            isFinalTouchPreparing = false
+            return@LaunchedEffect
+        }
+
+        val initialSyncCount = story.scenes.size.coerceAtMost(2)
+        for (i in 0 until initialSyncCount) {
+            if (!isActive) return@LaunchedEffect
+            syncProgressLabel = "Syncing voice ${i + 1}/$initialSyncCount..."
+            val txt = story.scenes[i].narration.trim()
+            val pcm = if (txt.isEmpty()) null
+            else tts.synthesizeToPcm(txt, voice, 1.0f, context.cacheDir)
+            scenePcms[i] = pcm
+            sceneDurationsUs[i] = pcm?.durationUs?.coerceAtLeast(900_000L)
+                ?: estimatedSceneDurationUs(story.scenes[i])
+            synthesizedIndices[i] = true
+            totalDurationMs = (computeTotalDurationUs() / 1000L).coerceAtLeast(1000L)
+        }
+
+        // Reset cleanly to frame 0 so video and audio launch in lockstep
+        activeSceneIdx = 0
+        sceneLocalUs = 0L
+        currentPosMs = 0L
         built.renderScene(0, 0f, bitmap)
         frameTick++
+        isFinalTouchPreparing = false
 
         if (autoPlayOnAppear) {
             isPlaying = true
         }
 
-        // Synthesize Scene 0..N with Piper TTS so unmuting or exporting has exact synced audio
-        launch(Dispatchers.Default) {
-            for (i in story.scenes.indices) {
-                if (!isActive) break
-                val txt = story.scenes[i].narration.trim()
-                val pcm = if (txt.isEmpty()) null
-                else tts.synthesizeToPcm(txt, voice, 1.0f, context.cacheDir)
-                scenePcms[i] = pcm
-                sceneDurationsUs[i] = pcm?.durationUs?.coerceAtLeast(900_000L)
-                    ?: estimatedSceneDurationUs(story.scenes[i])
-                synthesizedIndices[i] = true
-                totalDurationMs = (computeTotalDurationUs() / 1000L).coerceAtLeast(1000L)
+        // Continue pre-synthesizing remaining scenes in background seamlessly
+        if (initialSyncCount < story.scenes.size) {
+            launch(Dispatchers.Default) {
+                for (i in initialSyncCount until story.scenes.size) {
+                    if (!isActive) break
+                    val txt = story.scenes[i].narration.trim()
+                    val pcm = if (txt.isEmpty()) null
+                    else tts.synthesizeToPcm(txt, voice, 1.0f, context.cacheDir)
+                    scenePcms[i] = pcm
+                    sceneDurationsUs[i] = pcm?.durationUs?.coerceAtLeast(900_000L)
+                        ?: estimatedSceneDurationUs(story.scenes[i])
+                    synthesizedIndices[i] = true
+                    totalDurationMs = (computeTotalDurationUs() / 1000L).coerceAtLeast(1000L)
+                }
             }
         }
     }
@@ -311,7 +358,8 @@ fun ChatVideoCard(
             .background(Color(0xFFFCFCF9))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null
+                indication = null,
+                enabled = !isFinalTouchPreparing
             ) {
                 showControls = !showControls
             }
@@ -344,9 +392,19 @@ fun ChatVideoCard(
             }
         }
 
+        // Final Touch magic shimmer overlay while audio syncs so audio + video begin together
+        AnimatedVisibility(
+            visible = isFinalTouchPreparing,
+            enter = fadeIn(),
+            exit = fadeOut(animationSpec = tween(380)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            FinalTouchMagicOverlay(subtitle = syncProgressLabel)
+        }
+
         // Minimal bottom-right mute button when overlay is hidden (matches Screenshot 4!)
         AnimatedVisibility(
-            visible = !showControls,
+            visible = !showControls && !isFinalTouchPreparing,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -374,7 +432,7 @@ fun ChatVideoCard(
 
         // Full Video Controls Overlay when body tapped (matches Screenshot 5!)
         AnimatedVisibility(
-            visible = showControls,
+            visible = showControls && !isFinalTouchPreparing,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
@@ -540,6 +598,126 @@ private fun formatMmSs(ms: Long): String {
     val mins = totalSec / 60L
     val secs = totalSec % 60L
     return String.format(java.util.Locale.US, "%02d:%02d", mins, secs)
+}
+
+@Composable
+private fun FinalTouchMagicOverlay(subtitle: String) {
+    val transition = rememberInfiniteTransition(label = "final_touch_magic")
+    val shimmerSweep by transition.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1550, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmer_sweep"
+    )
+    val orbitAngle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (Math.PI * 2).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "orbit"
+    )
+    val pulseScale by transition.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.12f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xA6070B14)),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            // Sweeping diagonal magic shimmer band
+            val bandWidth = size.width * 0.42f
+            val x = shimmerSweep * size.width
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0x3338BDF8),
+                        Color(0x44A855F7),
+                        Color.Transparent
+                    ),
+                    start = Offset(x - bandWidth, 0f),
+                    end = Offset(x + bandWidth, size.height)
+                )
+            )
+
+            // Orbiting sparkling magic dust particles around center
+            val cx = size.width * 0.5f
+            val cy = size.height * 0.46f
+            val palette = listOf(Color(0xFF38BDF8), Color(0xFFA855F7), Color(0xFFFDE047), Color(0xFF34D399))
+            for (i in 0 until 8) {
+                val theta = orbitAngle + (i * (Math.PI * 2.0 / 8.0))
+                val rx = 74f + (i % 3) * 18f
+                val ry = 42f + (i % 2) * 14f
+                val px = cx + (kotlin.math.cos(theta) * rx).toFloat()
+                val py = cy + (kotlin.math.sin(theta) * ry).toFloat()
+                val radius = 3.2f + (i % 3) * 1.4f
+                drawCircle(
+                    color = palette[i % palette.size].copy(alpha = 0.85f),
+                    radius = radius,
+                    center = Offset(px, py)
+                )
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xDC0F172A),
+            border = BorderStroke(1.dp, Color(0x6638BDF8))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0x3338BDF8),
+                    modifier = Modifier
+                        .size(34.dp)
+                        .graphicsLayer {
+                            scaleX = pulseScale
+                            scaleY = pulseScale
+                        }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = "Final touch",
+                            tint = Color(0xFF7DD3FC),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Column {
+                    Text(
+                        text = "Final touch",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = subtitle,
+                        color = Color(0xFFCBD5E1),
+                        fontSize = 11.sp
+                    )
+                }
+            }
+        }
+    }
 }
 
 private const val VIDEO_CARD_W = 1024

@@ -1,9 +1,13 @@
 package com.primadex.drawingandstory
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.speech.RecognizerIntent
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -42,26 +46,40 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -72,15 +90,19 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -108,32 +130,57 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.clerk.api.Clerk
+import com.clerk.api.network.serialization.ClerkResult
+import com.clerk.api.sso.OAuthProvider
+import com.clerk.api.user.User
+import com.clerk.ui.auth.AuthView
+import com.clerk.ui.userbutton.UserButton
 import com.primadex.drawingandstory.export.ExportViewModel
 import com.primadex.drawingandstory.export.ItemPreviewRenderer
 import com.primadex.drawingandstory.export.PiperVoice
 import com.primadex.drawingandstory.story.AI_MODELS
 import com.primadex.drawingandstory.story.ChatEntry
 import com.primadex.drawingandstory.story.ChatVideoCard
+import com.primadex.drawingandstory.story.CreationRecord
 import com.primadex.drawingandstory.story.DemoPreset
 import com.primadex.drawingandstory.story.DurationPreset
+import com.primadex.drawingandstory.story.InputMode
+import com.primadex.drawingandstory.story.LocalModelState
+import com.primadex.drawingandstory.story.LocalModelStatus
 import com.primadex.drawingandstory.story.Story
 import com.primadex.drawingandstory.story.StoryItem
 import com.primadex.drawingandstory.story.StoryboardViewModel
 import com.primadex.drawingandstory.story.estimatedStoryDurationUs
+import com.primadex.drawingandstory.telemetry.InkMotionTelemetry
+import com.primadex.drawingandstory.telemetry.MonthlyTelemetryWorker
 import com.primadex.drawingandstory.ui.WhiteboardMiniGame
 import com.primadex.drawingandstory.ui.theme.DrawingAndStoryTheme
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (BuildConfig.CLERK_PUBLISHABLE_KEY.isNotBlank()) {
+            runCatching { Clerk.attachActivity(this) }
+        }
         enableEdgeToEdge()
         setContent {
             DrawingAndStoryTheme(darkTheme = true) {
                 InkMotionGeminiApp()
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (BuildConfig.CLERK_PUBLISHABLE_KEY.isNotBlank()) {
+            runCatching { Clerk.attachActivity(this) }
         }
     }
 }
@@ -153,18 +200,92 @@ fun InkMotionGeminiApp() {
     val storyboardVm: StoryboardViewModel = viewModel()
     val exportVm: ExportViewModel = viewModel()
     val storyState by storyboardVm.state.collectAsState()
+    val localModelState by storyboardVm.localModelState.collectAsState()
     val exportState by exportVm.state.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+    var drawerTab by rememberSaveable { mutableStateOf(0) }
     var showPlusSheet by rememberSaveable { mutableStateOf(false) }
+    var showAuthSheet by rememberSaveable { mutableStateOf(false) }
     var inspectStory by remember { mutableStateOf<Story?>(null) }
-    var showTopModelMenu by remember { mutableStateOf(false) }
+    var editingEntry by remember { mutableStateOf<ChatEntry?>(null) }
+    var editingDraft by remember { mutableStateOf("") }
     var showDemoMenu by remember { mutableStateOf(false) }
     var showPillModelMenu by remember { mutableStateOf(false) }
     var inputText by rememberSaveable { mutableStateOf("") }
     var exportingCardId by remember { mutableStateOf<Long?>(null) }
+
+    val clerkConfigured = BuildConfig.CLERK_PUBLISHABLE_KEY.isNotBlank()
+    val clerkInitialized by if (clerkConfigured) {
+        Clerk.isInitialized.collectAsStateWithLifecycle(initialValue = false)
+    } else {
+        remember { mutableStateOf(false) }
+    }
+    val clerkUser: User? by if (clerkConfigured && clerkInitialized) {
+        Clerk.userFlow.collectAsStateWithLifecycle(initialValue = null)
+    } else {
+        remember { mutableStateOf<User?>(null) }
+    }
+
+    LaunchedEffect(clerkInitialized) {
+        if (clerkConfigured && clerkInitialized) {
+            val providersSummary = Clerk.socialProviders.entries.joinToString { (k, v) ->
+                "$k(en=${v.enabled},auth=${v.authenticatable},notSel=${v.notSelectable})"
+            }
+            Log.i(
+                "ClerkDiag",
+                "Clerk ready | social=[$providersSummary] | attrs=${Clerk.enabledFirstFactorAttributes} | phone=${Clerk.isPhoneNumberEnabled} | email=${Clerk.isEmailEnabled} | googleOneTap=${Clerk.isGoogleOneTapEnabled}"
+            )
+        }
+    }
+
+    LaunchedEffect(clerkUser?.id, storyState.pendingQueue.size, storyState.isLoading) {
+        val u = clerkUser
+        InkMotionTelemetry.updateClerkUser(
+            userId = u?.id,
+            email = u?.emailAddresses?.firstOrNull()?.emailAddress
+        )
+        if (u != null) {
+            if (showAuthSheet) showAuthSheet = false
+            if (storyState.pendingQueue.isNotEmpty() && !storyState.isLoading) {
+                storyboardVm.flushPendingQueue()
+            }
+        }
+    }
+
+    fun submitWithAuthGate(
+        prompt: String,
+        editUserEntryId: Long? = null,
+        retryEntry: ChatEntry? = null,
+        convertEntry: ChatEntry? = null
+    ) {
+        if (clerkConfigured && clerkUser == null) {
+            storyboardVm.queuePendingQuery(
+                topicOrScript = prompt,
+                editUserEntryId = editUserEntryId,
+                retryEntryId = retryEntry?.id,
+                convertEntryId = convertEntry?.id
+            )
+            showAuthSheet = true
+            Toast.makeText(context, "Sign in / Sign up to run your query automatically", Toast.LENGTH_SHORT).show()
+            return
+        }
+        when {
+            retryEntry != null -> storyboardVm.retryEntry(retryEntry)
+            convertEntry != null -> storyboardVm.convertTextToVideo(convertEntry)
+            editUserEntryId != null -> storyboardVm.editAndRegenerate(editUserEntryId, prompt)
+            else -> storyboardVm.sendMessage(prompt)
+        }
+    }
+
+    fun copyToClipboard(text: String) {
+        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cb?.setPrimaryClip(ClipData.newPlainText("InkMotion", text))
+        InkMotionTelemetry.trackActivity("query_copied", "len=${text.length}")
+        Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+    }
 
     LaunchedEffect(Unit) {
         exportVm.initTts(context)
@@ -173,6 +294,12 @@ fun InkMotionGeminiApp() {
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             storyboardVm.attachFile(uri)
+        }
+    }
+
+    val modelFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            storyboardVm.importLocalModel(uri)
         }
     }
 
@@ -197,6 +324,7 @@ fun InkMotionGeminiApp() {
     }
 
     fun triggerExport(story: Story, entryId: Long, voice: PiperVoice, openShareAfter: Boolean) {
+        storyboardVm.unloadLocalModel()
         exportingCardId = entryId
         exportVm.exportStory(context, story, voice, 1.0f) { ok ->
             exportingCardId = null
@@ -233,7 +361,7 @@ fun InkMotionGeminiApp() {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Recent Videos", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextMain)
+                        Text("InkMotion History", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextMain)
                         Surface(
                             shape = RoundedCornerShape(999.dp),
                             color = SurfacePill,
@@ -252,53 +380,261 @@ fun InkMotionGeminiApp() {
                             }
                         }
                     }
+
+                    // 2-tab switcher: Chats | Creations
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(SurfaceCard)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(
+                            0 to "Chats (${storyState.sessions.size})",
+                            1 to "Creations (${storyState.creations.size})"
+                        ).forEach { (idx, label) ->
+                            val active = drawerTab == idx
+                            Surface(
+                                shape = RoundedCornerShape(9.dp),
+                                color = if (active) Color(0xFF2563EB) else Color.Transparent,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { drawerTab = idx }
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (active) Color.White else TextMuted,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 7.dp)
+                                )
+                            }
+                        }
+                    }
+
                     HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(vertical = 8.dp))
 
-                    if (storyState.sessions.isEmpty()) {
-                        Text(
-                            "Your generated whiteboard videos and scripts will be saved locally here.",
-                            color = TextMuted,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(12.dp)
-                        )
-                    } else {
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(storyState.sessions, key = { it.id }) { session ->
-                                val selected = session.id == storyState.sessionId
-                                NavigationDrawerItem(
-                                    label = {
-                                        Text(
-                                            text = session.title,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            fontSize = 13.sp
-                                        )
-                                    },
-                                    selected = selected,
-                                    onClick = {
-                                        storyboardVm.loadSession(session)
-                                        scope.launch { drawerState.close() }
-                                    },
-                                    badge = {
-                                        IconButton(
-                                            onClick = { storyboardVm.deleteSession(session.id) },
-                                            modifier = Modifier.size(24.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Rounded.DeleteOutline,
-                                                contentDescription = "Delete",
-                                                tint = TextMuted,
-                                                modifier = Modifier.size(16.dp)
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        if (drawerTab == 0) {
+                        if (storyState.sessions.isEmpty()) {
+                            Text(
+                                "Your chats and whiteboard video threads will be saved locally here.",
+                                color = TextMuted,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        } else {
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(storyState.sessions, key = { it.id }) { session ->
+                                    val selected = session.id == storyState.sessionId
+                                    NavigationDrawerItem(
+                                        label = {
+                                            Text(
+                                                text = session.title,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                fontSize = 13.sp
                                             )
+                                        },
+                                        selected = selected,
+                                        onClick = {
+                                            storyboardVm.loadSession(session)
+                                            scope.launch { drawerState.close() }
+                                        },
+                                        badge = {
+                                            IconButton(
+                                                onClick = { storyboardVm.deleteSession(session.id) },
+                                                modifier = Modifier.size(24.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.DeleteOutline,
+                                                    contentDescription = "Delete",
+                                                    tint = TextMuted,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        },
+                                        colors = NavigationDrawerItemDefaults.colors(
+                                            selectedContainerColor = SurfacePill,
+                                            unselectedContainerColor = Color.Transparent,
+                                            selectedTextColor = TextMain,
+                                            unselectedTextColor = TextMuted
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        if (storyState.creations.isEmpty()) {
+                            Text(
+                                "Generated whiteboard videos will appear here in your Creations gallery.",
+                                color = TextMuted,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        } else {
+                            val dateFmt = remember { SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()) }
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(storyState.creations, key = { it.id }) { creation ->
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = SurfaceCard,
+                                        border = BorderStroke(1.dp, BorderSubtle),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                storyboardVm.openCreation(creation)
+                                                scope.launch { drawerState.close() }
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = Color(0xFF1D4ED8).copy(alpha = 0.2f),
+                                                modifier = Modifier.size(36.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        Icons.Rounded.VideoLibrary,
+                                                        contentDescription = null,
+                                                        tint = AccentSky,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                            Spacer(Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = creation.title,
+                                                    color = TextMain,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${creation.story.scenes.size} scenes • ${creation.modelLabel} • ${dateFmt.format(Date(creation.createdAtMs))}",
+                                                    color = TextMuted,
+                                                    fontSize = 10.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { storyboardVm.deleteCreation(creation.id) },
+                                                modifier = Modifier.size(28.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.DeleteOutline,
+                                                    contentDescription = "Delete Creation",
+                                                    tint = TextMuted,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    }
+
+                    // Bottom-pinned User Profile (Clerk Auth)
+                    HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(vertical = 8.dp))
+                    val signedInUser = clerkUser
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = SurfaceCard,
+                        border = BorderStroke(1.dp, BorderSubtle),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = signedInUser == null) {
+                                scope.launch { drawerState.close() }
+                                showAuthSheet = true
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (signedInUser != null) {
+                                UserButton()
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    val fullName = listOfNotNull(signedInUser.firstName, signedInUser.lastName)
+                                        .joinToString(" ")
+                                        .ifBlank { signedInUser.username ?: "InkMotion Creator" }
+                                    val email = signedInUser.emailAddresses?.firstOrNull()?.emailAddress
+                                        ?: signedInUser.id
+                                    Text(
+                                        text = fullName,
+                                        color = TextMain,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = email,
+                                        color = TextMuted,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        scope.launch {
+                                            runCatching { Clerk.auth.signOut() }
+                                            InkMotionTelemetry.trackActivity("clerk_signout", "")
                                         }
                                     },
-                                    colors = NavigationDrawerItemDefaults.colors(
-                                        selectedContainerColor = SurfacePill,
-                                        unselectedContainerColor = Color.Transparent,
-                                        selectedTextColor = TextMain,
-                                        unselectedTextColor = TextMuted
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.Logout,
+                                        contentDescription = "Sign out",
+                                        tint = TextMuted,
+                                        modifier = Modifier.size(17.dp)
                                     )
-                                )
+                                }
+                            } else {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = SurfacePill,
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Rounded.AccountCircle,
+                                            contentDescription = "User Profile",
+                                            tint = AccentSky,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Sign in / Profile",
+                                        color = TextMain,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = if (clerkConfigured) "Tap to sign in with Clerk" else "Guest mode • Connect Clerk",
+                                        color = TextMuted,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -315,7 +651,7 @@ fun InkMotionGeminiApp() {
                 .imePadding(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // 1. TOP BAR (matches Screenshot 2 & 4)
+            // 1. TOP BAR (Clean App Name only on left, no AI model label next to InkMotion)
             val currentModel = AI_MODELS.firstOrNull { it.id == storyState.selectedModel } ?: AI_MODELS.first()
             Row(
                 modifier = Modifier
@@ -328,52 +664,13 @@ fun InkMotionGeminiApp() {
                     Icon(Icons.Rounded.Menu, contentDescription = "History", tint = TextMain)
                 }
 
-                Box {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { showTopModelMenu = true }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "InkMotion",
-                            color = TextMain,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = currentModel.name,
-                            color = TextMuted,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = TextMuted, modifier = Modifier.size(18.dp))
-                    }
-
-                    DropdownMenu(
-                        expanded = showTopModelMenu,
-                        onDismissRequest = { showTopModelMenu = false },
-                        containerColor = SheetBg
-                    ) {
-                        AI_MODELS.forEach { m ->
-                            DropdownMenuItem(
-                                text = {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(m.name, color = TextMain, fontWeight = FontWeight.SemiBold)
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(m.badge, color = AccentSky, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                },
-                                onClick = {
-                                    storyboardVm.selectModel(m.id)
-                                    showTopModelMenu = false
-                                }
-                            )
-                        }
-                    }
-                }
+                Text(
+                    text = "InkMotion",
+                    color = TextMain,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
+                )
 
                 Spacer(Modifier.weight(1f))
 
@@ -440,7 +737,7 @@ fun InkMotionGeminiApp() {
             ) {
                 if (storyState.chatFeed.isEmpty() && !storyState.isLoading) {
                     GeminiWelcomeScreen(
-                        onPickTopic = { topic -> storyboardVm.generateStory(topic) },
+                        onPickTopic = { topic -> submitWithAuthGate(topic) },
                         onPickDemo = { preset -> storyboardVm.loadDemoStory(preset) }
                     )
                 } else {
@@ -452,7 +749,14 @@ fun InkMotionGeminiApp() {
                     ) {
                         items(storyState.chatFeed, key = { it.id }) { entry ->
                             if (entry.isUser) {
-                                UserPromptItem(entry)
+                                UserPromptItem(
+                                    entry = entry,
+                                    onCopy = { copyToClipboard(entry.text) },
+                                    onEdit = {
+                                        editingEntry = entry
+                                        editingDraft = entry.text
+                                    }
+                                )
                             } else {
                                 AssistantVideoResponseItem(
                                     entry = entry,
@@ -464,28 +768,66 @@ fun InkMotionGeminiApp() {
                                     exportMessage = exportState.progressMessage,
                                     onInspectScenes = { st -> inspectStory = st },
                                     onDownload = { st, v -> triggerExport(st, entry.id, v, openShareAfter = false) },
-                                    onShare = { st, v -> triggerExport(st, entry.id, v, openShareAfter = true) }
+                                    onShare = { st, v -> triggerExport(st, entry.id, v, openShareAfter = true) },
+                                    onCopy = { copyToClipboard(entry.text) },
+                                    onRetry = {
+                                        submitWithAuthGate(
+                                            prompt = entry.sourcePrompt ?: entry.text,
+                                            retryEntry = entry
+                                        )
+                                    },
+                                    onCreateVideo = {
+                                        submitWithAuthGate(
+                                            prompt = entry.sourcePrompt ?: entry.text,
+                                            convertEntry = entry
+                                        )
+                                    }
                                 )
                             }
                         }
 
-                        // Generating state: Whiteboard Mini-Game right inside the chat stream!
+                        // Generating state: Whiteboard Mini-Game for video OR sleek thinking row for chat!
                         if (storyState.isLoading) {
                             item(key = "generating_minigame") {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
-                                        text = "Creating your whiteboard video...",
-                                        color = TextMain,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .aspectRatio(16f / 9.5f)
-                                            .clip(RoundedCornerShape(20.dp))
+                                if (storyState.isGeneratingVideo) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = "Creating your whiteboard video...",
+                                            color = TextMain,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .aspectRatio(16f / 9.5f)
+                                                .clip(RoundedCornerShape(20.dp))
+                                        ) {
+                                            WhiteboardMiniGame(statusText = storyState.loadingStatus)
+                                        }
+                                    }
+                                } else {
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = SurfaceCard,
+                                        border = BorderStroke(1.dp, BorderSubtle)
                                     ) {
-                                        WhiteboardMiniGame(statusText = storyState.loadingStatus)
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            CircularProgressIndicator(
+                                                color = AccentSky,
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = storyState.loadingStatus.ifBlank { "Thinking..." },
+                                                color = TextMain,
+                                                fontSize = 13.sp
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -502,6 +844,113 @@ fun InkMotionGeminiApp() {
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                if (storyState.pendingQueue.isNotEmpty() && clerkConfigured && clerkUser == null) {
+                    val queued = storyState.pendingQueue.first()
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFF172554).copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, AccentSky.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                            .clickable { showAuthSheet = true }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Schedule, contentDescription = null, tint = AccentSky, modifier = Modifier.size(16.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Queued (${storyState.pendingQueue.size}) • Waiting for Sign-In",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = queued.text.ifBlank { queued.attachedFileName ?: "Task" },
+                                    color = Color(0xFFBAE6FD),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = "Sign In",
+                                color = AccentSky,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "Cancel queued task",
+                                tint = TextMuted,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clickable { storyboardVm.clearPendingQueue() }
+                            )
+                        }
+                    }
+                }
+
+                if (storyState.selectedModel == "gemma4-e2b-local" && localModelState.status != LocalModelStatus.READY) {
+                    LocalModelSetupCard(
+                        modelState = localModelState,
+                        onDownload = { url -> storyboardVm.startLocalModelDownload(url) },
+                        onPause = { storyboardVm.pauseLocalModelDownload() },
+                        onImportFile = { modelFilePicker.launch(arrayOf("*/*")) },
+                        onDelete = { storyboardVm.deleteLocalModel() },
+                        onSwitchCloud = { storyboardVm.selectModel("deepseek-flash") },
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                }
+
+                // Mode Selector Row: Auto | Video | Chat (like Chat / Task in Screenshot 2)
+                Row(
+                    modifier = Modifier
+                        .padding(bottom = 8.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(SurfaceCard)
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    InputMode.entries.forEach { mode ->
+                        val selected = storyState.inputMode == mode
+                        val modeIcon = when (mode) {
+                            InputMode.AUTO -> Icons.Rounded.AutoAwesome
+                            InputMode.VIDEO -> Icons.Rounded.Movie
+                            InputMode.CHAT -> Icons.Rounded.ChatBubbleOutline
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (selected) SurfacePill else Color.Transparent,
+                            border = if (selected) BorderStroke(1.dp, BorderSubtle) else null,
+                            modifier = Modifier.clickable { storyboardVm.setInputMode(mode) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    modeIcon,
+                                    contentDescription = mode.label,
+                                    tint = if (selected) AccentSky else TextMuted,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = mode.label,
+                                    color = if (selected) TextMain else TextMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            }
+                        }
+                    }
+                }
+
                 storyState.attachedFileName?.let { fileName ->
                     Surface(
                         shape = RoundedCornerShape(999.dp),
@@ -556,8 +1005,13 @@ fun InkMotionGeminiApp() {
                             contentAlignment = Alignment.CenterStart
                         ) {
                             if (inputText.isEmpty()) {
+                                val hint = when (storyState.inputMode) {
+                                    InputMode.CHAT -> "Chat with InkMotion AI..."
+                                    InputMode.VIDEO -> "Describe whiteboard video or paste script..."
+                                    InputMode.AUTO -> "Chat or enter a video topic..."
+                                }
                                 Text(
-                                    text = "Ask a topic or paste script...",
+                                    text = hint,
                                     color = TextMuted,
                                     fontSize = 14.sp,
                                     maxLines = 1,
@@ -624,7 +1078,7 @@ fun InkMotionGeminiApp() {
                                     .clickable(enabled = !storyState.isLoading) {
                                         val prompt = inputText.trim()
                                         inputText = ""
-                                        storyboardVm.generateStory(prompt)
+                                        submitWithAuthGate(prompt)
                                     }
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -757,19 +1211,29 @@ fun InkMotionGeminiApp() {
                     SheetSection(
                         icon = Icons.Rounded.AutoAwesome,
                         title = "AI Director Model",
-                        subtitle = "Choose speed vs creative reasoning"
+                        subtitle = "Choose DeepSeek Cloud or Offline Gemma 4 E2B"
                     ) {
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            AI_MODELS.forEach { m ->
-                                SelectableChip(
-                                    label = "${m.name} · ${m.badge}",
-                                    selected = m.id == storyState.selectedModel,
-                                    onClick = { storyboardVm.selectModel(m.id) }
-                                )
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AI_MODELS.forEach { m ->
+                                    SelectableChip(
+                                        label = "${m.name} · ${m.badge}",
+                                        selected = m.id == storyState.selectedModel,
+                                        onClick = { storyboardVm.selectModel(m.id) }
+                                    )
+                                }
                             }
+                            LocalModelSetupCard(
+                                modelState = localModelState,
+                                onDownload = { url -> storyboardVm.startLocalModelDownload(url) },
+                                onPause = { storyboardVm.pauseLocalModelDownload() },
+                                onImportFile = { modelFilePicker.launch(arrayOf("*/*")) },
+                                onDelete = { storyboardVm.deleteLocalModel() },
+                                onSwitchCloud = null
+                            )
                         }
                     }
 
@@ -806,8 +1270,225 @@ fun InkMotionGeminiApp() {
                             colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Color(0xFF2563EB))
                         )
                     }
+
+                    HorizontalDivider(color = BorderSubtle)
+
+                    val (evCount, errCount) = remember(showPlusSheet) { InkMotionTelemetry.getCurrentMonthSummary(context) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Monthly Auto Logs", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                "Auto-uploads at month end • $evCount events, $errCount errors buffered",
+                                color = TextMuted,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = SurfacePill,
+                            border = BorderStroke(1.dp, BorderSubtle),
+                            modifier = Modifier.clickable {
+                                MonthlyTelemetryWorker.syncNow(context, forceCurrentMonth = true)
+                                Toast.makeText(context, "Syncing telemetry to MongoDB...", Toast.LENGTH_SHORT).show()
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Sync, contentDescription = null, tint = AccentSky, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Sync", color = TextMain, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
                 }
             }
+        }
+
+        // 4.2 CLERK AUTH SHEET
+        if (showAuthSheet) {
+            var oauthErrorMsg by remember { mutableStateOf<String?>(null) }
+            var oauthLoading by remember { mutableStateOf(false) }
+
+            ModalBottomSheet(
+                onDismissRequest = { showAuthSheet = false },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = SheetBg,
+                contentColor = TextMain
+            ) {
+                if (clerkConfigured && clerkInitialized) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        storyState.pendingQueue.firstOrNull()?.let { queued ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFF1E3A8A).copy(alpha = 0.35f),
+                                border = BorderStroke(1.dp, AccentSky.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                            ) {
+                                Text(
+                                    text = "Sign in or Sign up to automatically run: \"${queued.text.ifBlank { queued.attachedFileName ?: "Queued Task" }.take(60)}\"",
+                                    color = Color(0xFFE0F2FE),
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                )
+                            }
+                        }
+
+                        AuthView(
+                            modifier = Modifier.fillMaxWidth(),
+                            isDismissible = true,
+                            onAuthComplete = {
+                                showAuthSheet = false
+                                InkMotionTelemetry.trackActivity("clerk_signin_complete", "")
+                                Toast.makeText(context, "Signed in with Clerk", Toast.LENGTH_SHORT).show()
+                            }
+                        )
+
+                        // Direct Social OAuth fallback buttons if Clerk AuthView didn't display Google/Facebook
+                        val socialMap = Clerk.socialProviders
+                        val showFallbackSocials = !socialMap.containsKey("oauth_google") || !socialMap.containsKey("oauth_facebook")
+                        if (showFallbackSocials) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                oauthErrorMsg?.let { err ->
+                                    Text(err, color = Color(0xFFFCA5A5), fontSize = 11.sp)
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    listOf(
+                                        OAuthProvider.GOOGLE to "Continue with Google",
+                                        OAuthProvider.FACEBOOK to "Facebook"
+                                    ).forEach { (provider, label) ->
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = SurfacePill,
+                                            border = BorderStroke(1.dp, BorderSubtle),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable(enabled = !oauthLoading) {
+                                                    oauthLoading = true
+                                                    oauthErrorMsg = null
+                                                    scope.launch {
+                                                        val res = runCatching {
+                                                            Clerk.auth.signInWithOAuth(provider)
+                                                        }.getOrElse { ex ->
+                                                            oauthErrorMsg = ex.message ?: "OAuth failed"
+                                                            null
+                                                        }
+                                                        oauthLoading = false
+                                                        when (res) {
+                                                            is ClerkResult.Success -> {
+                                                                showAuthSheet = false
+                                                                InkMotionTelemetry.trackActivity("clerk_oauth_success", provider.strategy)
+                                                            }
+                                                            is ClerkResult.Failure -> {
+                                                                oauthErrorMsg = "${provider.name}: ${res.error}"
+                                                            }
+                                                            null -> Unit
+                                                        }
+                                                    }
+                                                }
+                                        ) {
+                                            Text(
+                                                text = if (oauthLoading) "Opening..." else label,
+                                                color = TextMain,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 16.dp)
+                            .padding(bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("Clerk Authentication", color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (!clerkConfigured) {
+                                "Clerk app_3NWPB5W3MfFnnfslXpQIxPuDQ3a is integrated. Add CLERK_PUBLISHABLE_KEY=pk_test_... to .env and rebuild to enable live Sign-In."
+                            } else {
+                                "Initializing Clerk SDK... Please wait a moment and try again."
+                            },
+                            color = TextMuted,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4.5 EDIT QUERY DIALOG
+        editingEntry?.let { target ->
+            AlertDialog(
+                onDismissRequest = { editingEntry = null },
+                containerColor = SheetBg,
+                titleContentColor = TextMain,
+                textContentColor = TextMain,
+                title = { Text("Edit Query", fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+                text = {
+                    OutlinedTextField(
+                        value = editingDraft,
+                        onValueChange = { editingDraft = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2,
+                        maxLines = 6,
+                        placeholder = { Text("Update your prompt...", color = TextMuted) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = TextMain,
+                            unfocusedTextColor = TextMain,
+                            focusedBorderColor = AccentSky,
+                            unfocusedBorderColor = BorderSubtle,
+                            cursorColor = AccentSky
+                        )
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            val updated = editingDraft.trim()
+                            editingEntry = null
+                            if (updated.isNotEmpty()) {
+                                submitWithAuthGate(prompt = updated, editUserEntryId = target.id)
+                            }
+                        }
+                    ) {
+                        Text("Regenerate", color = AccentSky, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { editingEntry = null }) {
+                        Text("Cancel", color = TextMuted)
+                    }
+                }
+            )
         }
 
         // 5. SCENES & SVGs INSPECTOR BOTTOM SHEET
@@ -955,7 +1636,11 @@ private fun GeminiWelcomeScreen(
 }
 
 @Composable
-private fun UserPromptItem(entry: ChatEntry) {
+private fun UserPromptItem(
+    entry: ChatEntry,
+    onCopy: () -> Unit,
+    onEdit: () -> Unit
+) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.End
@@ -976,6 +1661,35 @@ private fun UserPromptItem(entry: ChatEntry) {
                 Text(entry.text, color = TextMain, fontSize = 14.sp, lineHeight = 19.sp)
             }
         }
+        Spacer(Modifier.height(4.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(end = 4.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onEdit)
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Edit, contentDescription = "Edit query", tint = TextMuted, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Edit", color = TextMuted, fontSize = 11.sp)
+            }
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onCopy)
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy query", tint = TextMuted, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Copy", color = TextMuted, fontSize = 11.sp)
+            }
+        }
     }
 }
 
@@ -990,7 +1704,10 @@ private fun AssistantVideoResponseItem(
     exportMessage: String,
     onInspectScenes: (Story) -> Unit,
     onDownload: (Story, PiperVoice) -> Unit,
-    onShare: (Story, PiperVoice) -> Unit
+    onShare: (Story, PiperVoice) -> Unit,
+    onCopy: () -> Unit,
+    onRetry: () -> Unit,
+    onCreateVideo: () -> Unit
 ) {
     val story = entry.story
     val cardVoice = remember(entry.voiceId, defaultVoice) {
@@ -1001,14 +1718,58 @@ private fun AssistantVideoResponseItem(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = entry.text,
-            color = if (entry.isError) Color(0xFFFCA5A5) else TextMain,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Normal
-        )
+        if (entry.isError) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xFF281517),
+                border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = entry.text,
+                        color = Color(0xFFFCA5A5),
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0xFFEF4444).copy(alpha = 0.2f),
+                        border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.55f)),
+                        modifier = Modifier.clickable(onClick = onRetry)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.Refresh,
+                                contentDescription = "Retry",
+                                tint = Color(0xFFFEE2E2),
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = "Retry",
+                                color = Color(0xFFFEE2E2),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        } else if (story != null) {
+            Text(
+                text = entry.text,
+                color = TextMain,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Normal
+            )
 
-        if (story != null) {
             ChatVideoCard(
                 story = story,
                 voice = cardVoice,
@@ -1057,6 +1818,15 @@ private fun AssistantVideoResponseItem(
                         .clickable { onShare(story, cardVoice) }
                 )
 
+                Icon(
+                    Icons.Rounded.Refresh,
+                    contentDescription = "Regenerate video",
+                    tint = TextMuted,
+                    modifier = Modifier
+                        .size(19.dp)
+                        .clickable(onClick = onRetry)
+                )
+
                 Spacer(Modifier.weight(1f))
 
                 Text(
@@ -1064,6 +1834,68 @@ private fun AssistantVideoResponseItem(
                     color = TextMuted.copy(alpha = 0.75f),
                     fontSize = 11.sp
                 )
+            }
+        } else {
+            // Conversational Chat Reply card with 1-tap Create Video & Copy
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = SurfaceCard,
+                border = BorderStroke(1.dp, BorderSubtle),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = entry.text,
+                    color = TextMain,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    modifier = Modifier.padding(14.dp)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color(0xFF1D4ED8).copy(alpha = 0.2f),
+                    border = BorderStroke(1.dp, AccentSky.copy(alpha = 0.45f)),
+                    modifier = Modifier.clickable(onClick = onCreateVideo)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Movie, contentDescription = null, tint = AccentSky, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Create Video", color = AccentSky, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                Icon(
+                    Icons.Rounded.ContentCopy,
+                    contentDescription = "Copy reply",
+                    tint = TextMuted,
+                    modifier = Modifier
+                        .size(17.dp)
+                        .clickable(onClick = onCopy)
+                )
+
+                Icon(
+                    Icons.Rounded.Refresh,
+                    contentDescription = "Regenerate reply",
+                    tint = TextMuted,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clickable(onClick = onRetry)
+                )
+
+                Spacer(Modifier.weight(1f))
+
+                entry.modelLabel?.let { ml ->
+                    Text(ml, color = TextMuted.copy(alpha = 0.7f), fontSize = 11.sp)
+                }
             }
         }
     }
@@ -1164,5 +1996,241 @@ private fun ItemThumbnailChip(item: StoryItem) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+private fun LocalModelSetupCard(
+    modelState: LocalModelState,
+    onDownload: (String?) -> Unit,
+    onPause: () -> Unit,
+    onImportFile: () -> Unit,
+    onDelete: () -> Unit,
+    onSwitchCloud: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    var showCustomUrl by rememberSaveable { mutableStateOf(false) }
+    var customUrlDraft by rememberSaveable(modelState.customUrl) { mutableStateOf(modelState.customUrl) }
+
+    val downloadedMb = modelState.downloadedBytes / (1024.0 * 1024.0)
+    val totalMb = modelState.totalBytes.coerceAtLeast(1L) / (1024.0 * 1024.0)
+    val pct = (modelState.progressFraction * 100f).toInt().coerceIn(0, 100)
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = SurfaceCard,
+        border = BorderStroke(
+            1.dp,
+            if (modelState.status == LocalModelStatus.READY) Color(0xFF22C55E).copy(alpha = 0.45f)
+            else BorderSubtle
+        ),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Memory,
+                    contentDescription = null,
+                    tint = if (modelState.status == LocalModelStatus.READY) Color(0xFF4ADE80) else AccentSky,
+                    modifier = Modifier.size(18.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Gemma 4 E2B (Offline LiteRT-LM)",
+                        color = TextMain,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    val subtitle = when (modelState.status) {
+                        LocalModelStatus.NOT_DOWNLOADED -> "Free offline model (~2.31 GiB) • Download or import .litertlm"
+                        LocalModelStatus.DOWNLOADING -> String.format(
+                            Locale.US,
+                            "Downloading %.0f / %.0f MB (%d%%) • %.1f MB/s",
+                            downloadedMb,
+                            totalMb,
+                            pct,
+                            modelState.speedMbps
+                        )
+                        LocalModelStatus.PAUSED -> String.format(
+                            Locale.US,
+                            "Paused at %.0f / %.0f MB (%d%%)",
+                            downloadedMb,
+                            totalMb,
+                            pct
+                        )
+                        LocalModelStatus.IMPORTING -> String.format(Locale.US, "Importing local file (%.0f MB)...", downloadedMb)
+                        LocalModelStatus.READY -> String.format(
+                            Locale.US,
+                            "Ready offline (%.2f GiB) • %s",
+                            modelState.totalBytes / (1024.0 * 1024.0 * 1024.0),
+                            modelState.backendLabel
+                        )
+                        LocalModelStatus.ERROR -> modelState.error ?: "Download error"
+                    }
+                    Text(
+                        text = subtitle,
+                        color = if (modelState.status == LocalModelStatus.ERROR) Color(0xFFFCA5A5) else TextMuted,
+                        fontSize = 11.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = if (showCustomUrl) "Hide URL" else "URL",
+                    color = AccentSky,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { showCustomUrl = !showCustomUrl }
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                )
+            }
+
+            if (modelState.status == LocalModelStatus.DOWNLOADING ||
+                modelState.status == LocalModelStatus.PAUSED ||
+                modelState.status == LocalModelStatus.IMPORTING
+            ) {
+                LinearProgressIndicator(
+                    progress = { modelState.progressFraction },
+                    color = AccentSky,
+                    trackColor = BorderSubtle,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                )
+            }
+
+            if (showCustomUrl) {
+                OutlinedTextField(
+                    value = customUrlDraft,
+                    onValueChange = { customUrlDraft = it },
+                    singleLine = true,
+                    label = { Text("Direct .litertlm Download URL", fontSize = 11.sp) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = TextMain,
+                        unfocusedTextColor = TextMain,
+                        focusedBorderColor = AccentSky,
+                        unfocusedBorderColor = BorderSubtle,
+                        cursorColor = AccentSky
+                    )
+                )
+            }
+
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                when (modelState.status) {
+                    LocalModelStatus.NOT_DOWNLOADED, LocalModelStatus.PAUSED, LocalModelStatus.ERROR -> {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color(0xFF2563EB),
+                            modifier = Modifier.clickable { onDownload(customUrlDraft) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (modelState.status == LocalModelStatus.PAUSED) Icons.Rounded.PlayArrow else Icons.Rounded.Download,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (modelState.status == LocalModelStatus.PAUSED) "Resume" else "Download",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
+                    LocalModelStatus.DOWNLOADING -> {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = SurfacePill,
+                            border = BorderStroke(1.dp, BorderSubtle),
+                            modifier = Modifier.clickable(onClick = onPause)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Pause, contentDescription = null, tint = AccentSky, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Pause", color = TextMain, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+
+                    LocalModelStatus.IMPORTING -> Unit
+
+                    LocalModelStatus.READY -> {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color(0xFF7F1D1D).copy(alpha = 0.35f),
+                            border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.45f)),
+                            modifier = Modifier.clickable(onClick = onDelete)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = Color(0xFFFCA5A5), modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Delete Local", color = Color(0xFFFCA5A5), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+
+                if (modelState.status != LocalModelStatus.DOWNLOADING && modelState.status != LocalModelStatus.IMPORTING) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = SurfacePill,
+                        border = BorderStroke(1.dp, BorderSubtle),
+                        modifier = Modifier.clickable(onClick = onImportFile)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = AccentSky, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Import .litertlm", color = TextMain, fontSize = 11.sp)
+                        }
+                    }
+                }
+
+                if (onSwitchCloud != null) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = SurfacePill,
+                        border = BorderStroke(1.dp, BorderSubtle),
+                        modifier = Modifier.clickable(onClick = onSwitchCloud)
+                    ) {
+                        Text(
+                            text = "Use DeepSeek",
+                            color = TextMuted,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
 }

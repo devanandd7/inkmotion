@@ -413,8 +413,8 @@ object DomainAssetsRepository {
                     .build()
                 httpClient.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) {
-                        val bytes = resp.body()?.bytes()
-                        if (bytes != null && bytes.size > 500) {
+                        val bytes = resp.body.bytes()
+                        if (bytes.size > 500) {
                             cacheFile.parentFile?.mkdirs()
                             cacheFile.writeBytes(bytes)
                             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { bmp ->
@@ -447,7 +447,7 @@ object DomainAssetsRepository {
                 .build()
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
-                val body = resp.body()?.string().orEmpty()
+                val body = resp.body.string()
                 val title = JSONObject(body)
                     .optJSONObject("query")
                     ?.optJSONArray("search")
@@ -470,7 +470,7 @@ object DomainAssetsRepository {
                 .build()
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
-                val obj = JSONObject(resp.body()?.string().orEmpty())
+                val obj = JSONObject(resp.body.string())
                 obj.optJSONObject("thumbnail")?.optString("source")?.takeIf { it.isNotBlank() }
                     ?: obj.optJSONObject("originalimage")?.optString("source")?.takeIf { it.isNotBlank() }
             }
@@ -648,7 +648,7 @@ object DomainAssetsRepository {
                 .build()
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
-                val raw = resp.body()?.string() ?: return null
+                val raw = resp.body.string()
                 if (!raw.contains("<svg", ignoreCase = true)) return null
                 cacheFile.parentFile?.mkdirs()
                 cacheFile.writeText(raw)

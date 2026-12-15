@@ -279,7 +279,7 @@ object IconifyRepository {
             val req = Request.Builder().url(url).build()
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
-                val bodyStr = resp.body()?.string() ?: return null
+                val bodyStr = resp.body.string()
                 val root = JSONObject(bodyStr)
                 val iconObj = root.optJSONObject("icons")?.optJSONObject(name) ?: return null
                 val w = iconObj.optDouble("width", root.optDouble("width", 24.0)).toFloat()
@@ -306,7 +306,7 @@ object IconifyRepository {
             val req = Request.Builder().url(url).build()
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
-                val root = JSONObject(resp.body()?.string() ?: return null)
+                val root = JSONObject(resp.body.string())
                 val arr = root.optJSONArray("icons") ?: return null
                 for (i in 0 until arr.length()) {
                     val iconId = arr.optString(i)

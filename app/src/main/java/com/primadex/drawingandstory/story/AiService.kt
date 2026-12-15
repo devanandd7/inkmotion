@@ -27,13 +27,6 @@ data class Choice(
     val message: Message
 )
 
-interface AiService {
-    @POST("v1/chat/completions")
-    suspend fun generateStory(
-        @Body request: AiRequest
-    ): AiResponse
-}
-
 interface DeepSeekService {
     @POST("v1/chat/completions")
     suspend fun generateStory(

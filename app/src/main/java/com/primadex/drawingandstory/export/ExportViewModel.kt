@@ -8,6 +8,7 @@ import android.provider.MediaStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.primadex.drawingandstory.story.Story
+import com.primadex.drawingandstory.telemetry.InkMotionTelemetry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -51,6 +52,7 @@ class ExportViewModel : ViewModel() {
         val manager = ttsManager ?: return
 
         viewModelScope.launch {
+            val exportStartMs = System.currentTimeMillis()
             _state.update {
                 it.copy(
                     isExporting = true,
@@ -157,20 +159,42 @@ class ExportViewModel : ViewModel() {
                                 progressMessage = "Export complete"
                             )
                         }
+                        InkMotionTelemetry.trackFileSaveAttempt(
+                            success = mediaUri != null,
+                            bytesSaved = outFile.length(),
+                            exportDurationMs = System.currentTimeMillis() - exportStartMs,
+                            details = "voice=${voice.id}, gallery=${galleryLabel ?: "app_files"}"
+                        )
                         onDone(true)
                     },
                     onFailure = { e ->
+                        val errMsg = e.message ?: "unknown error"
+                        InkMotionTelemetry.trackFileSaveAttempt(
+                            success = false,
+                            bytesSaved = 0L,
+                            exportDurationMs = System.currentTimeMillis() - exportStartMs,
+                            details = "error=$errMsg"
+                        )
+                        InkMotionTelemetry.trackError("VideoExport", errMsg, e)
                         _state.update {
                             it.copy(
                                 isExporting = false,
-                                error = "Export failed: ${e.message ?: "unknown error"}"
+                                error = "Export failed: $errMsg"
                             )
                         }
                         onDone(false)
                     }
                 )
             } catch (e: Exception) {
-                _state.update { it.copy(isExporting = false, error = e.message ?: "Export failed") }
+                val errMsg = e.message ?: "Export failed"
+                InkMotionTelemetry.trackFileSaveAttempt(
+                    success = false,
+                    bytesSaved = 0L,
+                    exportDurationMs = System.currentTimeMillis() - exportStartMs,
+                    details = "exception=$errMsg"
+                )
+                InkMotionTelemetry.trackError("VideoExport", errMsg, e)
+                _state.update { it.copy(isExporting = false, error = errMsg) }
                 onDone(false)
             }
         }
