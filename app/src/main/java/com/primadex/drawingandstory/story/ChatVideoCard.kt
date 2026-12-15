@@ -248,7 +248,11 @@ fun ChatVideoCard(
                 val deltaUs = (rawDeltaUs * effectiveSpeed).toLong()
                 sceneLocalUs = (sceneLocalUs + deltaUs).coerceAtMost(currentTotalUs)
 
-                val drawProgress = (sceneLocalUs.toFloat() / currentDrawUs.toFloat()).coerceIn(0f, 1f)
+                val visualDrawUs = kotlin.math.min(
+                    currentDrawUs,
+                    kotlin.math.max(2_200_000L, (currentDrawUs * 0.58f).toLong())
+                ).coerceAtMost(5_200_000L)
+                val drawProgress = (sceneLocalUs.toFloat() / visualDrawUs.toFloat()).coerceIn(0f, 1f)
                 anim.renderScene(idx, drawProgress, bitmap)
                 currentPosMs = (computeCurrentGlobalUs(idx, sceneLocalUs) / 1000L).coerceIn(0L, totalDurationMs)
                 frameTick++

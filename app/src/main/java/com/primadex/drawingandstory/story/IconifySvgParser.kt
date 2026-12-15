@@ -154,11 +154,11 @@ object IconifySvgParser {
             out
         }
 
-        // Keep up to 20 longest outline strokes in original order so scene animation stays fast & crisp
-        val finalOutlines = if (outlinePool.size > 20) {
+        // Keep up to 26 longest outline strokes in original order so scene animation stays fast & crisp
+        val finalOutlines = if (outlinePool.size > 26) {
             outlinePool.withIndex()
                 .sortedByDescending { it.value.length }
-                .take(20)
+                .take(26)
                 .sortedBy { it.index }
                 .map { it.value }
         } else {
@@ -173,12 +173,21 @@ object IconifySvgParser {
         )
     }
 
+    private fun normalizeScientificNotation(d: String): String {
+        if (!d.contains('e', ignoreCase = true)) return d
+        return Regex("([-+]?[0-9]*\\.?[0-9]+)[eE]([-+]?[0-9]+)").replace(d) { m ->
+            val num = m.groupValues[0].toDoubleOrNull()
+            if (num != null && num.isFinite()) String.format(java.util.Locale.US, "%.4f", num) else "0"
+        }
+    }
+
     private fun buildShapePath(tag: String, parser: XmlPullParser): Path? {
         return when (tag) {
             "path" -> {
-                val d = parser.getAttributeValue(null, "d")?.trim() ?: return null
-                if (d.isEmpty()) return null
-                try { PathParser.createPathFromPathData(d) } catch (_: Exception) { null }
+                val rawD = parser.getAttributeValue(null, "d")?.trim() ?: return null
+                if (rawD.isEmpty()) return null
+                val normalizedD = normalizeScientificNotation(rawD)
+                try { PathParser.createPathFromPathData(normalizedD) } catch (_: Exception) { null }
             }
             "circle" -> {
                 val cx = parser.getAttributeValue(null, "cx")?.toFloatOrNull() ?: 0f

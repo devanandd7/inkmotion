@@ -1,0 +1,686 @@
+package com.primadex.drawingandstory.story
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PathMeasure
+import android.graphics.PointF
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
+import android.graphics.RectF
+import android.util.Log
+import androidx.core.graphics.PathParser
+import com.primadex.drawingandstory.export.InkStroke
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import kotlin.math.ceil
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+
+private data class MapCountryEntry(
+    val id: String,
+    val name: String,
+    val pathData: String
+)
+
+private data class BioiconEntry(
+    val name: String,
+    val category: String,
+    val license: String,
+    val author: String
+)
+
+/**
+ * Provides domain-specific open-source visual assets:
+ * 1) World & country maps from bundled world_countries.json (stephanwagner/world-map-data)
+ * 2) Scientific Biology SVGs from Bioicons (duerrsimon/bioicons) offline + online
+ * 3) Historical & 2026 Political Leader Portraits (bundled + live Wikipedia REST API)
+ *    converted into real hand-drawn sketch strokes + circular portrait reveal
+ */
+object DomainAssetsRepository {
+
+    private val svgCache = ConcurrentHashMap<String, IconifySvgData>()
+    private val bitmapCache = ConcurrentHashMap<String, Bitmap>()
+    private var worldCountries: Map<String, MapCountryEntry>? = null
+    private var worldWidth = 1000f
+    private var worldHeight = 500f
+    private var bioIndex: List<BioiconEntry>? = null
+    private val loadLock = Any()
+
+    private val httpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val COUNTRY_ALIASES = mapOf(
+        "usa" to "US", "united states" to "US", "america" to "US", "us" to "US",
+        "india" to "IN", "bharat" to "IN", "in" to "IN",
+        "uk" to "GB", "britain" to "GB", "england" to "GB", "united kingdom" to "GB", "gb" to "GB",
+        "france" to "FR", "fr" to "FR",
+        "germany" to "DE", "de" to "DE",
+        "china" to "CN", "cn" to "CN",
+        "russia" to "RU", "ru" to "RU",
+        "japan" to "JP", "jp" to "JP",
+        "brazil" to "BR", "br" to "BR",
+        "canada" to "CA", "ca" to "CA",
+        "australia" to "AU", "au" to "AU",
+        "egypt" to "EG", "eg" to "EG",
+        "italy" to "IT", "rome" to "IT", "it" to "IT",
+        "greece" to "GR", "gr" to "GR",
+        "mexico" to "MX", "mx" to "MX",
+        "south africa" to "ZA", "za" to "ZA"
+    )
+
+    // -------------------- 1. WORLD & COUNTRY MAPS --------------------
+
+    private fun ensureMaps(context: Context): Map<String, MapCountryEntry> {
+        worldCountries?.let { return it }
+        synchronized(loadLock) {
+            worldCountries?.let { return it }
+            val map = LinkedHashMap<String, MapCountryEntry>(450)
+            try {
+                val json = context.assets.open("maps/world_countries.json").bufferedReader().use { it.readText() }
+                val root = JSONObject(json)
+                worldWidth = root.optDouble("w", 1000.0).toFloat()
+                worldHeight = root.optDouble("h", 500.0).toFloat()
+                val countriesObj = root.optJSONObject("countries")
+                if (countriesObj != null) {
+                    val keys = countriesObj.keys()
+                    while (keys.hasNext()) {
+                        val id = keys.next()
+                        val entry = countriesObj.optJSONObject(id) ?: continue
+                        val d = entry.optString("d", "")
+                        if (d.isNotEmpty()) {
+                            map[id.uppercase()] = MapCountryEntry(id.uppercase(), entry.optString("n", id), d)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w("DomainAssets", "Failed loading world_countries.json", e)
+            }
+            worldCountries = map
+            return map
+        }
+    }
+
+    fun buildMapStrokes(
+        context: Context,
+        regionQuery: String,
+        targetBox: RectF,
+        highlightColor: Int
+    ): List<InkStroke> {
+        val countries = ensureMaps(context)
+        if (countries.isEmpty()) return emptyList()
+
+        val tokens = regionQuery.split(',', '|', ';')
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+
+        val highlightIds = mutableSetOf<String>()
+        var showWorld = tokens.isEmpty() || tokens.any { it == "world" || it == "earth" || it == "globe" }
+        for (t in tokens) {
+            val code = COUNTRY_ALIASES[t] ?: t.uppercase()
+            if (countries.containsKey(code)) {
+                highlightIds.add(code)
+            } else {
+                countries.values.firstOrNull { it.name.lowercase().contains(t) }?.let {
+                    highlightIds.add(it.id)
+                }
+            }
+        }
+        if (highlightIds.isEmpty()) showWorld = true
+
+        val parsedHighlight = mutableListOf<Pair<String, Path>>()
+        val highlightBounds = RectF()
+        var hasHighlightBounds = false
+
+        for (id in highlightIds) {
+            val entry = countries[id] ?: continue
+            val p = try { PathParser.createPathFromPathData(entry.pathData) } catch (_: Exception) { null } ?: continue
+            parsedHighlight.add(id to p)
+            val b = RectF().also { p.computeBounds(it, true) }
+            if (!hasHighlightBounds) {
+                highlightBounds.set(b)
+                hasHighlightBounds = true
+            } else {
+                highlightBounds.union(b)
+            }
+        }
+
+        val viewBounds = if (!showWorld && hasHighlightBounds && highlightBounds.width() > 5f && highlightBounds.height() > 5f) {
+            val padX = highlightBounds.width() * 0.28f
+            val padY = highlightBounds.height() * 0.28f
+            RectF(
+                max(0f, highlightBounds.left - padX),
+                max(0f, highlightBounds.top - padY),
+                min(worldWidth, highlightBounds.right + padX),
+                min(worldHeight, highlightBounds.bottom + padY)
+            )
+        } else {
+            RectF(0f, 0f, worldWidth, worldHeight)
+        }
+
+        val scale = min(targetBox.width() / viewBounds.width().coerceAtLeast(1f), targetBox.height() / viewBounds.height().coerceAtLeast(1f)) * 0.94f
+        val drawW = viewBounds.width() * scale
+        val drawH = viewBounds.height() * scale
+        val offX = targetBox.left + (targetBox.width() - drawW) / 2f
+        val offY = targetBox.top + (targetBox.height() - drawH) / 2f
+
+        val matrix = Matrix().apply {
+            postTranslate(-viewBounds.left, -viewBounds.top)
+            postScale(scale, scale)
+            postTranslate(offX, offY)
+        }
+
+        val outStrokes = mutableListOf<InkStroke>()
+        val fillLayers = mutableListOf<SvgFillLayer>()
+        val strokeSamples = mutableListOf<InkStroke>()
+
+        val outlineColor = Color.parseColor("#1E293B")
+        val contextFillColor = Color.parseColor("#E2E8F0")
+        val contextBorderColor = Color.parseColor("#94A3B8")
+
+        for ((id, entry) in countries) {
+            if (id in highlightIds) continue
+            val raw = try { PathParser.createPathFromPathData(entry.pathData) } catch (_: Exception) { null } ?: continue
+            val rawB = RectF().also { raw.computeBounds(it, true) }
+            if (!RectF.intersects(rawB, viewBounds)) continue
+
+            val mapped = Path(raw).apply { transform(matrix) }
+            val mb = RectF().also { mapped.computeBounds(it, true) }
+            fillLayers.add(SvgFillLayer(mapped, contextFillColor, mb))
+            if (mb.width() + mb.height() > 28f) {
+                samplePath(mapped, contextBorderColor, 1.8f, maxSteps = 26)?.let { strokeSamples.add(it) }
+            }
+        }
+
+        for ((_, raw) in parsedHighlight) {
+            val mapped = Path(raw).apply { transform(matrix) }
+            val mb = RectF().also { mapped.computeBounds(it, true) }
+            fillLayers.add(SvgFillLayer(mapped, highlightColor, mb))
+            val pm = PathMeasure(mapped, false)
+            val pos = FloatArray(2)
+            do {
+                if (pm.length >= 8f) {
+                    val steps = ceil(pm.length / 10f).toInt().coerceIn(8, 60)
+                    val pts = ArrayList<PointF>(steps + 1)
+                    for (s in 0..steps) {
+                        if (pm.getPosTan(pm.length * s / steps, pos, null)) {
+                            pts.add(PointF(pos[0], pos[1]))
+                        }
+                    }
+                    if (pts.size >= 2) strokeSamples.add(InkStroke(pts, outlineColor, 2.8f))
+                }
+            } while (pm.nextContour())
+        }
+
+        val kept = if (strokeSamples.size > 28) {
+            strokeSamples.withIndex()
+                .sortedByDescending { it.value.length }
+                .take(28)
+                .sortedBy { it.index }
+                .map { it.value }
+        } else strokeSamples
+
+        outStrokes.addAll(kept)
+        if (fillLayers.isNotEmpty()) {
+            val mapBounds = RectF(offX, offY, offX + drawW, offY + drawH)
+            outStrokes.add(
+                InkStroke(
+                    points = listOf(PointF(mapBounds.left, mapBounds.centerY()), PointF(mapBounds.right, mapBounds.centerY())),
+                    color = highlightColor,
+                    width = 1f,
+                    fillLayers = fillLayers,
+                    revealBounds = mapBounds
+                )
+            )
+        }
+        return outStrokes
+    }
+
+    private fun samplePath(path: Path, color: Int, width: Float, maxSteps: Int): InkStroke? {
+        val pm = PathMeasure(path, false)
+        if (pm.length < 6f) return null
+        val steps = ceil(pm.length / 12f).toInt().coerceIn(6, maxSteps)
+        val pos = FloatArray(2)
+        val pts = ArrayList<PointF>(steps + 1)
+        for (i in 0..steps) {
+            if (pm.getPosTan(pm.length * i / steps, pos, null)) {
+                pts.add(PointF(pos[0], pos[1]))
+            }
+        }
+        return if (pts.size >= 2) InkStroke(pts, color, width) else null
+    }
+
+    // -------------------- 2. BIOICONS BIOLOGY SVGs --------------------
+
+    private fun ensureBioIndex(context: Context): List<BioiconEntry> {
+        bioIndex?.let { return it }
+        synchronized(loadLock) {
+            bioIndex?.let { return it }
+            val list = ArrayList<BioiconEntry>(2900)
+            try {
+                val json = context.assets.open("bioicons/index.json").bufferedReader().use { it.readText() }
+                val arr = JSONArray(json)
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    list.add(
+                        BioiconEntry(
+                            name = o.optString("name", ""),
+                            category = o.optString("category", ""),
+                            license = o.optString("license", "cc-0"),
+                            author = o.optString("author", "")
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                Log.w("DomainAssets", "Bioicons index read failed", e)
+            }
+            bioIndex = list
+            return list
+        }
+    }
+
+    fun resolveBioiconSvg(context: Context, query: String): IconifySvgData? {
+        val q = query.lowercase().trim()
+        val offlineAsset = when {
+            "chloroplast" in q -> "bioicons/svgs/chloroplast.svg"
+            "leaf" in q || "photosynth" in q -> "bioicons/svgs/leaf.svg"
+            "seedling" in q || "plant" in q -> "bioicons/svgs/dicotseedling.svg"
+            "mitochond" in q || "atp" in q -> "bioicons/svgs/mitochondria.svg"
+            "dna" in q || "gene" in q || "helix" in q -> "bioicons/svgs/dna_double_helix.svg"
+            "neuron" in q || "nerve" in q -> "bioicons/svgs/pyramidal_neuron.svg"
+            "cell" in q -> "bioicons/svgs/simple_cell1.svg"
+            else -> null
+        }
+        if (offlineAsset != null) {
+            svgCache[offlineAsset]?.let { return it }
+            loadAssetSvg(context, offlineAsset, "bio:$q")?.let {
+                svgCache[offlineAsset] = it
+                return it
+            }
+        }
+
+        val tokens = q.split(Regex("[^a-z0-9]+")).filter { it.length >= 2 }
+        if (tokens.isNotEmpty()) {
+            val match = ensureBioIndex(context).maxByOrNull { entry ->
+                val lower = entry.name.lowercase()
+                var score = 0
+                for (t in tokens) {
+                    if (lower == t) score += 20
+                    else if (lower.contains(t)) score += 8
+                }
+                if (entry.license == "cc-0") score += 2
+                score
+            }
+            if (match != null && tokens.any { match.name.lowercase().contains(it) }) {
+                val key = "bio:${match.license}/${match.category}/${match.name}"
+                svgCache[key]?.let { return it }
+                val cacheFile = File(context.cacheDir, "bio_cache/${match.name}.svg")
+                if (cacheFile.exists()) {
+                    parseRawSvgMarkup(key, "bioicons", cacheFile.readText())?.let {
+                        svgCache[key] = it
+                        return it
+                    }
+                }
+                val url = "https://raw.githubusercontent.com/duerrsimon/bioicons/main/static/icons/" +
+                    "${match.license}/${match.category}/${URLEncoder.encode(match.author, "UTF-8").replace("+", "%20")}/${match.name}.svg"
+                fetchSvgUrl(url, key, "bioicons", cacheFile)?.let { return it }
+            }
+        }
+
+        return IconifyRepository.resolveIcon(context, query)
+    }
+
+    // -------------------- 3. HISTORICAL & POLITICAL LEADER PORTRAITS --------------------
+
+    fun buildPortraitStrokes(
+        context: Context,
+        personQuery: String,
+        targetBox: RectF,
+        accentColor: Int
+    ): List<InkStroke> {
+        val rawBmp = resolvePortraitBitmap(context, personQuery)
+        if (rawBmp != null) {
+            return convertPortraitBitmapToWhiteboard(rawBmp, targetBox, accentColor)
+        }
+
+        // Fallback to Iconify bust/person icon if completely offline & unknown person
+        val fallbackSvg = IconifyRepository.resolveIcon(context, personQuery, "openmoji:bust-in-silhouette")
+        if (fallbackSvg != null) {
+            val parsed = IconifySvgParser.parseToTargetBox(fallbackSvg, targetBox)
+            if (parsed.outlineStrokes.isNotEmpty()) return parsed.outlineStrokes
+        }
+        return emptyList()
+    }
+
+    private fun resolvePortraitBitmap(context: Context, personQuery: String): Bitmap? {
+        val q = personQuery.lowercase().trim()
+        bitmapCache[q]?.let { return it }
+
+        // 1. Offline bundled portraits (Lincoln + 2026 Indian leaders)
+        val offlineAsset = when {
+            "lincoln" in q || "abraham" in q -> "portraits/abraham_lincoln.jpg"
+            "modi" in q || "narendra" in q -> "portraits/narendra_modi.jpg"
+            "rahul" in q -> "portraits/rahul_gandhi.png"
+            "lalu" in q || "prasad yadav" in q -> "portraits/lalu_yadav.jpg"
+            "kejriwal" in q || "arvind" in q -> "portraits/arvind_kejriwal.jpg"
+            else -> null
+        }
+        if (offlineAsset != null) {
+            try {
+                context.assets.open(offlineAsset).use { stream ->
+                    BitmapFactory.decodeStream(stream)?.let { bmp ->
+                        bitmapCache[q] = bmp
+                        return bmp
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+
+        // 2. Disk cache check
+        val slug = q.replace(Regex("[^a-z0-9]+"), "_").trim('_').ifEmpty { "person" }
+        val cacheFile = File(context.cacheDir, "portrait_cache/$slug.img")
+        if (cacheFile.exists() && cacheFile.length() > 500) {
+            BitmapFactory.decodeFile(cacheFile.absolutePath)?.let { bmp ->
+                bitmapCache[q] = bmp
+                return bmp
+            }
+        }
+
+        // 3. Live Wikipedia REST Summary API + Search API fallback (100% free, works for any famous leader/scientist)
+        val wikiThumbUrl = fetchWikipediaThumbnailUrl(personQuery)
+        if (wikiThumbUrl != null) {
+            try {
+                val req = Request.Builder()
+                    .url(wikiThumbUrl)
+                    .header("User-Agent", "InkMotionApp/1.0 (https://github.com/devanandd7/inkmotion)")
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val bytes = resp.body()?.bytes()
+                        if (bytes != null && bytes.size > 500) {
+                            cacheFile.parentFile?.mkdirs()
+                            cacheFile.writeBytes(bytes)
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { bmp ->
+                                bitmapCache[q] = bmp
+                                return bmp
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+        return null
+    }
+
+    private fun fetchWikipediaThumbnailUrl(query: String): String? {
+        val cleaned = query.trim().replace(Regex("\\s+"), " ")
+        if (cleaned.isEmpty()) return null
+
+        // Direct summary try (e.g., "Narendra Modi" -> "Narendra_Modi")
+        val directSlug = URLEncoder.encode(cleaned.replace(' ', '_'), "UTF-8")
+        queryWikiSummaryThumb("https://en.wikipedia.org/api/rest_v1/page/summary/$directSlug")?.let { return it }
+
+        // Fallback: Wikipedia search API to resolve fuzzy names (e.g. "Modi" -> "Narendra Modi", "Lalu" -> "Lalu Prasad Yadav")
+        return try {
+            val searchQ = URLEncoder.encode(cleaned, "UTF-8")
+            val searchUrl = "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=$searchQ&srlimit=1&format=json"
+            val req = Request.Builder()
+                .url(searchUrl)
+                .header("User-Agent", "InkMotionApp/1.0 (https://github.com/devanandd7/inkmotion)")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val body = resp.body()?.string().orEmpty()
+                val title = JSONObject(body)
+                    .optJSONObject("query")
+                    ?.optJSONArray("search")
+                    ?.optJSONObject(0)
+                    ?.optString("title")
+                if (title.isNullOrBlank()) return null
+                val titleSlug = URLEncoder.encode(title.replace(' ', '_'), "UTF-8")
+                queryWikiSummaryThumb("https://en.wikipedia.org/api/rest_v1/page/summary/$titleSlug")
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun queryWikiSummaryThumb(url: String): String? {
+        return try {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "InkMotionApp/1.0 (https://github.com/devanandd7/inkmotion)")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val obj = JSONObject(resp.body()?.string().orEmpty())
+                obj.optJSONObject("thumbnail")?.optString("source")?.takeIf { it.isNotBlank() }
+                    ?: obj.optJSONObject("originalimage")?.optString("source")?.takeIf { it.isNotBlank() }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Converts a portrait Bitmap into:
+     * 1) Circular frame outline + Sobel facial/contour sketch InkStrokes (drawn by the marker hand)
+     * 2) Framed circular portrait BitmapReveal (wipes in cleanly once sketch strokes finish)
+     */
+    private fun convertPortraitBitmapToWhiteboard(
+        src: Bitmap,
+        targetBox: RectF,
+        accentColor: Int
+    ): List<InkStroke> {
+        val side = min(targetBox.width(), targetBox.height()) * 0.92f
+        val left = targetBox.centerX() - side / 2f
+        val top = targetBox.centerY() - side / 2f
+        val frameRect = RectF(left, top, left + side, top + side)
+
+        // 1) Center-top square crop so faces/heads stay centered inside circle
+        val cropSide = min(src.width, src.height)
+        val cropX = (src.width - cropSide) / 2
+        val cropY = ((src.height - cropSide) * 0.18f).toInt().coerceIn(0, (src.height - cropSide).coerceAtLeast(0))
+
+        // 2) Create crisp circular-masked output bitmap with ring border for reveal
+        val outSize = 280
+        val circleBmp = Bitmap.createBitmap(outSize, outSize, Bitmap.Config.ARGB_8888)
+        val cCanvas = Canvas(circleBmp)
+        val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        cCanvas.drawCircle(outSize / 2f, outSize / 2f, outSize / 2f - 4f, maskPaint)
+        maskPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+        cCanvas.drawBitmap(src, Rect(cropX, cropY, cropX + cropSide, cropY + cropSide), Rect(0, 0, outSize, outSize), maskPaint)
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 6f
+            color = accentColor
+        }
+        cCanvas.drawCircle(outSize / 2f, outSize / 2f, outSize / 2f - 3f, borderPaint)
+
+        // 3) Extract Sobel edge contours on a fast 112x112 grayscale grid
+        val gSize = 112
+        val small = Bitmap.createScaledBitmap(
+            Bitmap.createBitmap(src, cropX, cropY, cropSide, cropSide),
+            gSize,
+            gSize,
+            true
+        )
+        val pixels = IntArray(gSize * gSize)
+        small.getPixels(pixels, 0, gSize, 0, 0, gSize, gSize)
+        small.recycle()
+
+        val lum = FloatArray(gSize * gSize)
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            lum[i] = 0.299f * Color.red(p) + 0.587f * Color.green(p) + 0.114f * Color.blue(p)
+        }
+
+        val edgeMap = BooleanArray(gSize * gSize)
+        val rLimSq = (gSize * 0.45f) * (gSize * 0.45f)
+        val cx = gSize / 2f
+        val cy = gSize / 2f
+        for (y in 2 until gSize - 2) {
+            for (x in 2 until gSize - 2) {
+                val dx = x - cx
+                val dy = y - cy
+                if (dx * dx + dy * dy > rLimSq) continue
+                val idx = y * gSize + x
+                val gx = -lum[idx - gSize - 1] + lum[idx - gSize + 1] -
+                    2f * lum[idx - 1] + 2f * lum[idx + 1] -
+                    lum[idx + gSize - 1] + lum[idx + gSize + 1]
+                val gy = -lum[idx - gSize - 1] - 2f * lum[idx - gSize] - lum[idx - gSize + 1] +
+                    lum[idx + gSize - 1] + 2f * lum[idx + gSize] + lum[idx + gSize + 1]
+                if (hypot(gx, gy) > 105f) {
+                    edgeMap[idx] = true
+                }
+            }
+        }
+
+        // Trace connected edge chains into smooth InkStrokes
+        val visited = BooleanArray(gSize * gSize)
+        val chains = mutableListOf<List<PointF>>()
+        val dxs = intArrayOf(1, 1, 0, -1, -1, -1, 0, 1)
+        val dys = intArrayOf(0, 1, 1, 1, 0, -1, -1, -1)
+
+        for (y in 2 until gSize - 2) {
+            for (x in 2 until gSize - 2) {
+                val startIdx = y * gSize + x
+                if (!edgeMap[startIdx] || visited[startIdx]) continue
+                val chain = mutableListOf<PointF>()
+                var curX = x
+                var curY = y
+                while (chain.size < 45) {
+                    val idx = curY * gSize + curX
+                    visited[idx] = true
+                    chain.add(
+                        PointF(
+                            frameRect.left + (curX.toFloat() / gSize) * frameRect.width(),
+                            frameRect.top + (curY.toFloat() / gSize) * frameRect.height()
+                        )
+                    )
+                    var nextFound = false
+                    for (k in 0 until 8) {
+                        val nx = curX + dxs[k]
+                        val ny = curY + dys[k]
+                        if (nx in 1 until gSize - 1 && ny in 1 until gSize - 1) {
+                            val nIdx = ny * gSize + nx
+                            if (edgeMap[nIdx] && !visited[nIdx]) {
+                                curX = nx
+                                curY = ny
+                                nextFound = true
+                                break
+                            }
+                        }
+                    }
+                    if (!nextFound) break
+                }
+                if (chain.size >= 5) {
+                    // Subsample slightly for clean smooth hand motion
+                    val simplified = chain.filterIndexed { i, _ -> i == 0 || i == chain.lastIndex || i % 2 == 0 }
+                    if (simplified.size >= 3) chains.add(simplified)
+                }
+            }
+        }
+
+        val out = mutableListOf<InkStroke>()
+        val sketchColor = Color.parseColor("#1E293B")
+        val sw = max(2.0f, side * 0.011f)
+
+        // Draw circular frame outline first
+        val circlePts = (0..28).map { i ->
+            val a = i * 2.0 * Math.PI / 28.0
+            PointF(
+                frameRect.centerX() + (kotlin.math.cos(a) * side * 0.485f).toFloat(),
+                frameRect.centerY() + (kotlin.math.sin(a) * side * 0.485f).toFloat()
+            )
+        }
+        out.add(InkStroke(circlePts, accentColor, sw * 1.3f))
+
+        // Add top 24 facial/contour sketch strokes
+        chains.sortedByDescending { it.size }.take(24).forEach { pts ->
+            out.add(InkStroke(pts, sketchColor, sw))
+        }
+
+        // Finally wipe-reveal the circular portrait inside the frame
+        out.add(
+            InkStroke(
+                points = listOf(PointF(frameRect.left, frameRect.centerY()), PointF(frameRect.right, frameRect.centerY())),
+                color = accentColor,
+                width = sw,
+                bitmapReveal = circleBmp,
+                revealBounds = frameRect
+            )
+        )
+        return out
+    }
+
+    private fun loadAssetSvg(context: Context, assetPath: String, id: String): IconifySvgData? {
+        return try {
+            val markup = context.assets.open(assetPath).bufferedReader().use { it.readText() }
+            parseRawSvgMarkup(id, "local", markup)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun fetchSvgUrl(url: String, id: String, prefix: String, cacheFile: File): IconifySvgData? {
+        return try {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "InkMotionApp/1.0 (https://github.com/devanandd7/inkmotion)")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val raw = resp.body()?.string() ?: return null
+                if (!raw.contains("<svg", ignoreCase = true)) return null
+                cacheFile.parentFile?.mkdirs()
+                cacheFile.writeText(raw)
+                val parsed = parseRawSvgMarkup(id, prefix, raw)
+                if (parsed != null) svgCache[id] = parsed
+                parsed
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun parseRawSvgMarkup(id: String, prefix: String, rawSvg: String): IconifySvgData? {
+        val vbMatch = Regex("viewBox\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE).find(rawSvg)
+        var w = 100f
+        var h = 100f
+        if (vbMatch != null) {
+            val nums = vbMatch.groupValues[1].trim().split(Regex("[\\s,]+")).mapNotNull { it.toFloatOrNull() }
+            if (nums.size >= 4 && nums[2] > 0f && nums[3] > 0f) {
+                w = nums[2]
+                h = nums[3]
+            }
+        } else {
+            val wm = Regex("\\bwidth\\s*=\\s*[\"']([0-9.]+)", RegexOption.IGNORE_CASE).find(rawSvg)
+            val hm = Regex("\\bheight\\s*=\\s*[\"']([0-9.]+)", RegexOption.IGNORE_CASE).find(rawSvg)
+            w = wm?.groupValues?.get(1)?.toFloatOrNull() ?: 100f
+            h = hm?.groupValues?.get(1)?.toFloatOrNull() ?: 100f
+        }
+        val bodyStart = rawSvg.indexOf('>', rawSvg.indexOf("<svg", ignoreCase = true))
+        val bodyEnd = rawSvg.lastIndexOf("</svg>", ignoreCase = true)
+        if (bodyStart < 0 || bodyEnd <= bodyStart) return null
+        val body = rawSvg.substring(bodyStart + 1, bodyEnd)
+        return IconifySvgData(id = id, prefix = prefix, width = w, height = h, body = body)
+    }
+}

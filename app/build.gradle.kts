@@ -17,6 +17,19 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        val envFile = rootProject.file(".env")
+        val deepseekKey = if (envFile.exists()) {
+            envFile.readLines()
+                .firstOrNull { it.trim().startsWith("DEEPSEEK_API_KEY=") }
+                ?.substringAfter("=")
+                ?.trim()
+                ?.trim('"', '\'')
+                ?: ""
+        } else {
+            System.getenv("DEEPSEEK_API_KEY") ?: ""
+        }
+        buildConfigField("String", "DEEPSEEK_API_KEY", "\"$deepseekKey\"")
     }
 
     buildTypes {
@@ -33,6 +46,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     androidResources {
@@ -58,6 +72,7 @@ dependencies {
     implementation(libs.retrofit)
     implementation(libs.retrofit.converter.gson)
     implementation(libs.gson)
+    implementation("ru.noties:jlatexmath-android:0.2.0")
     
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

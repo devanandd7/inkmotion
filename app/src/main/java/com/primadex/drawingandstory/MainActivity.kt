@@ -101,6 +101,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -114,6 +115,7 @@ import com.primadex.drawingandstory.export.PiperVoice
 import com.primadex.drawingandstory.story.AI_MODELS
 import com.primadex.drawingandstory.story.ChatEntry
 import com.primadex.drawingandstory.story.ChatVideoCard
+import com.primadex.drawingandstory.story.DemoPreset
 import com.primadex.drawingandstory.story.DurationPreset
 import com.primadex.drawingandstory.story.Story
 import com.primadex.drawingandstory.story.StoryItem
@@ -159,6 +161,7 @@ fun InkMotionGeminiApp() {
     var showPlusSheet by rememberSaveable { mutableStateOf(false) }
     var inspectStory by remember { mutableStateOf<Story?>(null) }
     var showTopModelMenu by remember { mutableStateOf(false) }
+    var showDemoMenu by remember { mutableStateOf(false) }
     var showPillModelMenu by remember { mutableStateOf(false) }
     var inputText by rememberSaveable { mutableStateOf("") }
     var exportingCardId by remember { mutableStateOf<Long?>(null) }
@@ -374,18 +377,46 @@ fun InkMotionGeminiApp() {
 
                 Spacer(Modifier.weight(1f))
 
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = SurfacePill,
-                    modifier = Modifier.clickable { storyboardVm.loadDemoStory() }
-                ) {
-                    Text(
-                        text = "Demo",
-                        color = TextMain,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
+                Box {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = SurfacePill,
+                        modifier = Modifier.clickable { showDemoMenu = true }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Demos",
+                                color = TextMain,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = TextMuted, modifier = Modifier.size(16.dp))
+                        }
+                    }
+
+                    DropdownMenu(
+                        expanded = showDemoMenu,
+                        onDismissRequest = { showDemoMenu = false },
+                        containerColor = SheetBg
+                    ) {
+                        DemoPreset.entries.forEach { preset ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(preset.title, color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(preset.subtitle, color = TextMuted, fontSize = 11.sp)
+                                    }
+                                },
+                                onClick = {
+                                    showDemoMenu = false
+                                    storyboardVm.loadDemoStory(preset)
+                                }
+                            )
+                        }
+                    }
                 }
 
                 IconButton(onClick = { storyboardVm.startNewChat() }) {
@@ -409,7 +440,8 @@ fun InkMotionGeminiApp() {
             ) {
                 if (storyState.chatFeed.isEmpty() && !storyState.isLoading) {
                     GeminiWelcomeScreen(
-                        onPickTopic = { topic -> storyboardVm.generateStory(topic) }
+                        onPickTopic = { topic -> storyboardVm.generateStory(topic) },
+                        onPickDemo = { preset -> storyboardVm.loadDemoStory(preset) }
                     )
                 } else {
                     LazyColumn(
@@ -663,11 +695,20 @@ fun InkMotionGeminiApp() {
                         )
                         SheetActionTile(
                             icon = Icons.Rounded.PlayCircleOutline,
-                            label = "Demo",
+                            label = "History 3m",
                             modifier = Modifier.weight(1f),
                             onClick = {
                                 showPlusSheet = false
-                                storyboardVm.loadDemoStory()
+                                storyboardVm.loadDemoStory(DemoPreset.HISTORICAL_3M)
+                            }
+                        )
+                        SheetActionTile(
+                            icon = Icons.Rounded.AutoStories,
+                            label = "Bio + Chem",
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                showPlusSheet = false
+                                storyboardVm.loadDemoStory(DemoPreset.PHOTOSYNTHESIS)
                             }
                         )
                     }
@@ -812,7 +853,7 @@ fun InkMotionGeminiApp() {
                                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        sc.items.filter { it.type == "icon" }.forEach { item ->
+                                        sc.items.filter { it.type in setOf("icon", "portrait", "map", "bioicon", "molecule", "formula", "timeline") }.forEach { item ->
                                             ItemThumbnailChip(item)
                                         }
                                     }
@@ -828,12 +869,13 @@ fun InkMotionGeminiApp() {
 
 @Composable
 private fun GeminiWelcomeScreen(
-    onPickTopic: (String) -> Unit
+    onPickTopic: (String) -> Unit,
+    onPickDemo: (DemoPreset) -> Unit
 ) {
     val suggestions = listOf(
-        Icons.Rounded.Psychology to "How the human heart works",
-        Icons.Rounded.AutoStories to "Left brain vs right brain",
-        Icons.Rounded.AutoAwesome to "How airplanes fly in the sky"
+        Icons.Rounded.AutoStories to "Narendra Modi vs Rahul Gandhi in Indian Politics",
+        Icons.Rounded.Psychology to "Photosynthesis & Cellular Chemistry",
+        Icons.Rounded.AutoAwesome to "Lalu Yadav & Arvind Kejriwal Political Journey"
     )
     Column(
         modifier = Modifier
@@ -842,18 +884,17 @@ private fun GeminiWelcomeScreen(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(Color(0xFF3B82F6), Color(0xFF06B6D4), Color(0xFF10B981), Color(0xFFF59E0B))
-                    )
-                ),
-            contentAlignment = Alignment.Center
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = Color.White,
+            shadowElevation = 4.dp,
+            modifier = Modifier.size(58.dp)
         ) {
-            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+            Image(
+                painter = painterResource(R.drawable.inkmotion_logo),
+                contentDescription = "InkMotion Logo",
+                modifier = Modifier.fillMaxSize().padding(4.dp)
+            )
         }
         Spacer(Modifier.height(14.dp))
         Text(
@@ -864,7 +905,32 @@ private fun GeminiWelcomeScreen(
             textAlign = TextAlign.Center,
             lineHeight = 30.sp
         )
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(18.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            DemoPreset.entries.forEach { preset ->
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = SurfacePill,
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    modifier = Modifier.clickable { onPickDemo(preset) }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.PlayCircleOutline, contentDescription = null, tint = AccentSky, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(preset.title, color = TextMain, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(22.dp))
 
         Column(
             modifier = Modifier.fillMaxWidth(),

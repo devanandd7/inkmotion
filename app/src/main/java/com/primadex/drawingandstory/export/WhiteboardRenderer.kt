@@ -31,6 +31,7 @@ data class InkStroke(
     val width: Float,
     val fill: Boolean = false,
     val fillLayers: List<SvgFillLayer>? = null,
+    val bitmapReveal: Bitmap? = null,
     val revealBounds: RectF? = null,
     val textReveal: TextRevealSpec? = null
 ) {
@@ -43,6 +44,7 @@ data class InkStroke(
     }
     val length: Float = when {
         fillLayers != null && revealBounds != null -> (revealBounds.width() * 1.4f).coerceAtLeast(80f)
+        bitmapReveal != null && revealBounds != null -> (revealBounds.width() * 1.3f).coerceAtLeast(80f)
         textReveal != null -> (textReveal.bounds.width() * 1.3f).coerceAtLeast(60f)
         else -> {
             var total = 0f
@@ -113,6 +115,58 @@ object WhiteboardSceneBuilder {
                 width = width,
                 height = height
             )
+            "portrait" -> {
+                val box = placementBox(item.placement, width, height, 0.58f)
+                com.primadex.drawingandstory.story.DomainAssetsRepository.buildPortraitStrokes(
+                    context = context,
+                    personQuery = item.icon ?: item.label ?: "",
+                    targetBox = box,
+                    accentColor = parseColor(item.color, 0xFF2563EB.toInt())
+                )
+            }
+            "bioicon" -> buildSvgDataItem(
+                svg = com.primadex.drawingandstory.story.DomainAssetsRepository.resolveBioiconSvg(
+                    context,
+                    item.icon ?: item.label ?: "leaf"
+                ),
+                placement = item.placement,
+                fallbackColor = parseColor(item.color, INK),
+                width = width,
+                height = height
+            )
+            "map" -> {
+                val box = placementBox(item.placement, width, height, 0.72f)
+                com.primadex.drawingandstory.story.DomainAssetsRepository.buildMapStrokes(
+                    context = context,
+                    regionQuery = item.icon ?: item.label ?: "WORLD",
+                    targetBox = box,
+                    highlightColor = parseColor(item.color, 0xFF2563EB.toInt())
+                )
+            }
+            "molecule" -> {
+                val box = placementBox(item.placement, width, height, 0.62f)
+                com.primadex.drawingandstory.story.ChemAndMathRenderers.buildMoleculeStrokes(
+                    query = item.text ?: item.icon ?: item.label ?: "glucose",
+                    targetBox = box
+                )
+            }
+            "formula" -> {
+                val box = placementBox(item.placement, width, height, 0.78f)
+                com.primadex.drawingandstory.story.ChemAndMathRenderers.buildFormulaStrokes(
+                    context = context,
+                    latex = item.text.orEmpty(),
+                    targetBox = box,
+                    color = parseColor(item.color, INK)
+                )
+            }
+            "timeline" -> {
+                val box = placementBox(item.placement, width, height, 0.85f)
+                com.primadex.drawingandstory.story.ChemAndMathRenderers.buildTimelineStrokes(
+                    spec = item.text.orEmpty(),
+                    targetBox = box,
+                    accentColor = parseColor(item.color, 0xFF2563EB.toInt())
+                )
+            }
             "arrow" -> buildArrowItem(
                 context = context,
                 placement = item.placement,
@@ -171,6 +225,7 @@ object WhiteboardSceneBuilder {
             "top-right" -> RectF(padX + innerW * 0.52f, padY + innerH * 0.16f, padX + innerW * 0.98f, padY + innerH * 0.50f)
             "bottom-left" -> RectF(padX + innerW * 0.02f, padY + innerH * 0.52f, padX + innerW * 0.48f, padY + innerH * 0.86f)
             "bottom-right" -> RectF(padX + innerW * 0.52f, padY + innerH * 0.52f, padX + innerW * 0.98f, padY + innerH * 0.86f)
+            "mid-wide" -> RectF(padX + innerW * 0.04f, padY + innerH * 0.22f, padX + innerW * 0.96f, padY + innerH * 0.78f)
 
             "full" -> RectF(padX, padY, padX + innerW, padY + innerH)
             else -> {
@@ -192,8 +247,18 @@ object WhiteboardSceneBuilder {
         width: Int,
         height: Int
     ): List<InkStroke> {
-        val box = placementBox(placement, width, height, 0.56f)
         val svg = IconifyRepository.resolveIcon(context, query, label)
+        return buildSvgDataItem(svg, placement, fallbackColor, width, height)
+    }
+
+    private fun buildSvgDataItem(
+        svg: com.primadex.drawingandstory.story.IconifySvgData?,
+        placement: String,
+        fallbackColor: Int,
+        width: Int,
+        height: Int
+    ): List<InkStroke> {
+        val box = placementBox(placement, width, height, 0.56f)
         if (svg != null) {
             val parsed = IconifySvgParser.parseToTargetBox(svg, box)
             val result = mutableListOf<InkStroke>()
@@ -555,6 +620,18 @@ object WhiteboardDraw {
                     lastPoint = PointF(b.left + b.width() * localProgress, b.centerY())
                     lastColor = stroke.color
                 }
+                stroke.bitmapReveal != null && stroke.revealBounds != null -> {
+                    val b = stroke.revealBounds
+                    val bmp = stroke.bitmapReveal
+                    canvas.save()
+                    if (!fullyDrawn) {
+                        canvas.clipRect(b.left - 2f, b.top - 2f, b.left + b.width() * localProgress + 2f, b.bottom + 2f)
+                    }
+                    canvas.drawBitmap(bmp, null, b, null)
+                    canvas.restore()
+                    lastPoint = PointF(b.left + b.width() * localProgress, b.centerY())
+                    lastColor = stroke.color
+                }
                 stroke.textReveal != null -> {
                     val spec = stroke.textReveal
                     val b = spec.bounds
@@ -831,7 +908,8 @@ class StoryAnimation(
             acc += d
         }
         val drawUs = sceneDrawDurationsUs.getOrElse(idx) { 1L }.coerceAtLeast(1L)
-        val progress = (localUs.toFloat() / drawUs.toFloat()).coerceIn(0f, 1f)
+        val fastDrawUs = min(drawUs, max(2_200_000L, (drawUs * 0.58f).toLong())).coerceAtMost(5_200_000L)
+        val progress = (localUs.toFloat() / fastDrawUs.toFloat()).coerceIn(0f, 1f)
         WhiteboardDraw.drawScene(canvas, drawings[idx], progress, width, height, drawHand = progress < 1f)
     }
 

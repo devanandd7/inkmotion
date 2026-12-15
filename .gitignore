@@ -10,6 +10,8 @@
 .idea/
 /local.properties
 local.properties
+.env
+*.env
 /build/
 **/build/
 /captures/
