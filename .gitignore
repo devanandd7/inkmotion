@@ -4,6 +4,10 @@
 *.aab
 *.dex
 *.class
+*.jks
+*.keystore
+keystore.properties
+keystores/
 *.hprof
 .gradle/
 .kotlin/
