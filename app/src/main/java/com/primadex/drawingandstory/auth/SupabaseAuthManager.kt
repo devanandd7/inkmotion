@@ -309,6 +309,83 @@ object SupabaseAuthManager {
             }
         }
 
+    suspend fun launchGoogleOAuthIfEnabled(context: Context): Intent? = withContext(Dispatchers.IO) {
+        if (!isConfigured()) {
+            _state.update {
+                it.copy(error = "Add SUPABASE_URL and SUPABASE_ANON_KEY to .env and rebuild.")
+            }
+            return@withContext null
+        }
+
+        _state.update { it.copy(isLoading = true, error = null, notice = null) }
+        val googleEnabled = runCatching {
+            val req = Request.Builder()
+                .url("${supabaseUrl()}/auth/v1/settings")
+                .addHeader("apikey", supabaseAnonKey())
+                .get()
+                .build()
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching true
+                val body = resp.body.string()
+                val root = JsonParser.parseString(body).asJsonObject
+                root.getAsJsonObject("external")?.get("google")?.asBoolean ?: false
+            }
+        }.getOrDefault(false)
+
+        if (!googleEnabled) {
+            _state.update {
+                it.copy(
+                    isLoading = false,
+                    error = "Google Sign-In is disabled in Supabase (Project elnuqpygkubwwztvbcaq → Authentication → Providers → Google). Turn it ON there, or use Email Sign-Up / Sign-In below."
+                )
+            }
+            return@withContext null
+        }
+
+        _state.update { it.copy(isLoading = false) }
+        buildGoogleOAuthIntent(context)
+    }
+
+    suspend fun resendSignupVerification(email: String): Boolean = withContext(Dispatchers.IO) {
+        if (!isConfigured()) return@withContext false
+        val cleanEmail = email.trim()
+        if (cleanEmail.isBlank()) {
+            _state.update { it.copy(error = "Enter your email address first.") }
+            return@withContext false
+        }
+        _state.update { it.copy(isLoading = true, error = null, notice = null) }
+        return@withContext try {
+            val payload = JsonObject().apply {
+                addProperty("type", "signup")
+                addProperty("email", cleanEmail)
+            }
+            val req = Request.Builder()
+                .url("${supabaseUrl()}/auth/v1/resend")
+                .addHeader("apikey", supabaseAnonKey())
+                .addHeader("Content-Type", "application/json")
+                .post(payload.toString().toRequestBody(jsonMedia))
+                .build()
+            http.newCall(req).execute().use { resp ->
+                val body = resp.body.string()
+                if (!resp.isSuccessful) {
+                    val msg = extractErrorMessage(body) ?: "Resend failed (HTTP ${resp.code})"
+                    _state.update { it.copy(isLoading = false, error = msg) }
+                    return@withContext false
+                }
+                _state.update {
+                    it.copy(
+                        isLoading = false,
+                        notice = "Verification email sent to $cleanEmail. Open the link in your inbox, then Sign In."
+                    )
+                }
+                true
+            }
+        } catch (t: Throwable) {
+            _state.update { it.copy(isLoading = false, error = t.message ?: "Network error") }
+            false
+        }
+    }
+
     fun buildGoogleOAuthIntent(context: Context): Intent? {
         if (!isConfigured()) {
             _state.update {
@@ -718,11 +795,20 @@ object SupabaseAuthManager {
     }
 
     private fun extractErrorMessage(body: String): String? {
+        Log.w(TAG, "Supabase auth error body: $body")
         val obj = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull() ?: return null
-        return obj.get("error_description")?.takeIf { !it.isJsonNull }?.asString
+        val code = obj.get("error_code")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+        val rawMsg = obj.get("error_description")?.takeIf { !it.isJsonNull }?.asString
             ?: obj.get("msg")?.takeIf { !it.isJsonNull }?.asString
             ?: obj.get("message")?.takeIf { !it.isJsonNull }?.asString
             ?: obj.get("error")?.takeIf { !it.isJsonNull }?.asString
+        return when (code) {
+            "email_not_confirmed" -> "Email not confirmed yet. Check your inbox (or tap Resend Verification), or turn off 'Confirm email' in Supabase Auth settings."
+            "invalid_credentials" -> "Invalid email or password. If you haven't created an account yet, switch to Sign Up."
+            "user_already_exists" -> "This email is already registered. Switch to Sign In."
+            "over_email_send_rate_limit" -> "Too many emails sent. Wait a minute or turn off 'Confirm email' in Supabase Auth → Providers → Email."
+            else -> rawMsg
+        }
     }
 
     private fun generatePkceVerifier(): String {

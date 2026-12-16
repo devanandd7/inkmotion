@@ -205,15 +205,17 @@ fun InkMotionAuthSheet(
         // Google OAuth Button
         OutlinedButton(
             onClick = {
-                val intent = SupabaseAuthManager.buildGoogleOAuthIntent(context)
-                if (intent != null) {
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    runCatching { context.startActivity(intent) }.onFailure { err ->
-                        Toast.makeText(
-                            context,
-                            err.message ?: "Unable to open browser for Google Sign-In",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                scope.launch {
+                    val intent = SupabaseAuthManager.launchGoogleOAuthIfEnabled(context)
+                    if (intent != null) {
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { context.startActivity(intent) }.onFailure { err ->
+                            Toast.makeText(
+                                context,
+                                err.message ?: "Unable to open browser for Google Sign-In",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     }
                 }
             },
@@ -338,12 +340,24 @@ fun InkMotionAuthSheet(
                 border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.5f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = err,
-                    color = Color(0xFFFCA5A5),
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(10.dp)
-                )
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = err,
+                        color = Color(0xFFFCA5A5),
+                        fontSize = 12.sp
+                    )
+                    if (err.contains("not confirmed", ignoreCase = true) && email.isNotBlank()) {
+                        Text(
+                            text = "Resend verification email →",
+                            color = AuthAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable {
+                                scope.launch { SupabaseAuthManager.resendSignupVerification(email) }
+                            }
+                        )
+                    }
+                }
             }
         }
 
