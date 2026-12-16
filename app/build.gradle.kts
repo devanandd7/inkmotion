@@ -93,6 +93,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.2")
     
     // Networking & AI Serialization
+    implementation("com.squareup.okhttp3:okhttp:5.4.0")
     implementation(libs.retrofit)
     implementation(libs.retrofit.converter.gson)
     implementation(libs.gson)
