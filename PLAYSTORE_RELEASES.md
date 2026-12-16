@@ -1,0 +1,15 @@
+<!--
+INSTRUCTIONS FOR FUTURE RELEASES (DO NOT EDIT OR DELETE EXISTING ENTRIES):
+1. Whenever a new Play Store release (.aab) is created/uploaded, ONLY APPEND the new release entry at the bottom of this file (below the latest entry).
+2. Do NOT modify, overwrite, or remove earlier release names or release notes above.
+3. Keep each new entry in the same format: Release name, Track/Date, and Release notes.
+-->
+
+# Google Play Store Release Log
+
+## Release: 1.0
+- **Version Code:** `1`
+- **Track:** Internal Testing
+- **Date:** 2026-12-16
+- **Release Notes:**
+Initial internal testing release of InkMotion with offline Gemma 4 E2B, Supabase authentication, cloud DeepSeek AI support, and Google Play Billing integration.
