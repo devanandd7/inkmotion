@@ -5,6 +5,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.primadex.drawingandstory.auth.SupabaseAuthManager
+import com.primadex.drawingandstory.billing.BillingManager
 import com.primadex.drawingandstory.telemetry.InkMotionTelemetry
 import com.primadex.drawingandstory.telemetry.MonthlyTelemetryWorker
 
@@ -34,5 +35,6 @@ class InkMotionApplication : Application() {
 
         MonthlyTelemetryWorker.schedule(this)
         SupabaseAuthManager.init(this)
+        BillingManager.init(this, SupabaseAuthManager.state.value.user?.id)
     }
 }

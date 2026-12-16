@@ -32,11 +32,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.primadex.drawingandstory.billing.BillingManager
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +69,13 @@ fun InkMotionSubscriptionSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var refreshing by rememberSaveable { mutableStateOf(false) }
+    val billingState by BillingManager.state.collectAsState()
+
+    LaunchedEffect(billingState.sdkConfigured) {
+        if (billingState.sdkConfigured && billingState.livePrices.isEmpty()) {
+            BillingManager.refreshCatalog()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -166,22 +176,25 @@ fun InkMotionSubscriptionSheet(
         // Plans List (Minutes / Hours display)
         authState.plans.forEach { plan ->
             val highlight = plan.badge.equals("BEST VALUE", ignoreCase = true)
+            val isPurchasingThis = billingState.purchasingPlanId == plan.id
+            val displayPrice = billingState.livePrices[plan.id] ?: "₹${plan.priceInr}"
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = if (highlight) Color(0xFF111C2D) else SubBgCard,
                 border = BorderStroke(if (highlight) 1.5.dp else 1.dp, if (highlight) SubAccent else SubBorder),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable {
+                    .clickable(enabled = billingState.purchasingPlanId == null && !billingState.restoring) {
                         if (authState.user == null) {
                             onDismiss()
                             onRequireSignIn()
                         } else {
-                            Toast.makeText(
-                                context,
-                                "${plan.displayDuration} Pack (₹${plan.priceInr}) — Play Store UPI billing activates in Phase 2/3.",
-                                Toast.LENGTH_LONG
-                            ).show()
+                            BillingManager.purchasePlan(
+                                context = context,
+                                planId = plan.id,
+                                displayDuration = plan.displayDuration,
+                                fallbackPriceInr = plan.priceInr
+                            )
                         }
                     }
             ) {
@@ -228,15 +241,44 @@ fun InkMotionSubscriptionSheet(
                         shape = RoundedCornerShape(12.dp),
                         color = if (highlight) SubAccent else Color(0xFF1E293B)
                     ) {
-                        Text(
-                            text = "₹${plan.priceInr}",
-                            color = if (highlight) Color(0xFF04101C) else SubTextMain,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                        )
+                        if (isPurchasingThis) {
+                            CircularProgressIndicator(
+                                modifier = Modifier
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    .size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = if (highlight) Color(0xFF04101C) else SubAccent
+                            )
+                        } else {
+                            Text(
+                                text = displayPrice,
+                                color = if (highlight) Color(0xFF04101C) else SubTextMain,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            )
+                        }
                     }
                 }
+            }
+        }
+
+        val billingMsg = billingState.statusMessage
+        if (!billingMsg.isNullOrBlank()) {
+            val isErr = billingState.isError
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (isErr) Color(0xFF2B1218) else Color(0xFF0F1D2E),
+                border = BorderStroke(1.dp, if (isErr) Color(0xFFEF4444).copy(alpha = 0.45f) else SubAccent.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = billingMsg,
+                    color = if (isErr) Color(0xFFFCA5A5) else Color(0xFFBAE6FD),
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                )
             }
         }
 
@@ -264,6 +306,9 @@ fun InkMotionSubscriptionSheet(
                             refreshing = true
                             scope.launch {
                                 SupabaseAuthManager.refreshWallet(context)
+                                if (billingState.sdkConfigured) {
+                                    BillingManager.refreshCatalog()
+                                }
                                 refreshing = false
                                 Toast.makeText(context, "Quota refreshed", Toast.LENGTH_SHORT).show()
                             }
@@ -281,7 +326,26 @@ fun InkMotionSubscriptionSheet(
                     } else {
                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Refresh Quota", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Refresh", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (!billingState.restoring && billingState.purchasingPlanId == null) {
+                            BillingManager.restorePurchases(context)
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, SubBorder),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = SubTextMain),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                ) {
+                    if (billingState.restoring) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = SubAccent)
+                    } else {
+                        Text("Restore", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

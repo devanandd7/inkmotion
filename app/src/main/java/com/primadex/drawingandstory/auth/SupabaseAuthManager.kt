@@ -11,6 +11,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.primadex.drawingandstory.BuildConfig
+import com.primadex.drawingandstory.billing.BillingManager
 import com.primadex.drawingandstory.telemetry.InkMotionTelemetry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -170,6 +171,7 @@ object SupabaseAuthManager {
         }
         if (restored != null) {
             pushTelemetryIdentity(restored)
+            BillingManager.onUserSignedIn(restored.id)
             scope.launch {
                 val valid = ensureFreshSession()
                 if (valid != null) {
@@ -694,6 +696,7 @@ object SupabaseAuthManager {
             ?.remove(KEY_SESSION_JSON)
             ?.apply()
         InkMotionTelemetry.updateSignedInUser(null, null)
+        BillingManager.onUserSignedOut()
         _state.update { it.copy(user = null, wallet = null, isAdmin = false, error = null, notice = null) }
     }
 
@@ -703,6 +706,7 @@ object SupabaseAuthManager {
             ?.putString(KEY_SESSION_JSON, gson.toJson(user))
             ?.apply()
         pushTelemetryIdentity(user)
+        BillingManager.onUserSignedIn(user.id)
         _state.update {
             it.copy(
                 user = user,

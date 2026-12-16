@@ -41,6 +41,7 @@ android {
         buildConfigField("String", "SUPABASE_URL", "\"${envVal("SUPABASE_URL")}\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${envVal("SUPABASE_ANON_KEY")}\"")
         buildConfigField("String", "INKMOTION_API_BASE_URL", "\"${envVal("INKMOTION_API_BASE_URL")}\"")
+        buildConfigField("String", "REVENUECAT_ANDROID_API_KEY", "\"${envVal("REVENUECAT_ANDROID_API_KEY")}\"")
         buildConfigField("String", "MONGODB_CLUSTER_INKMOTION_LOG_URL", "\"${envVal("MONGODB_CLUSTER_INKMOTION_LOG_URL")}\"")
     }
 
@@ -94,6 +95,7 @@ dependencies {
     
     // Networking & AI Serialization
     implementation("com.squareup.okhttp3:okhttp:5.4.0")
+    implementation("com.revenuecat.purchases:purchases:11.3.0")
     implementation(libs.retrofit)
     implementation(libs.retrofit.converter.gson)
     implementation(libs.gson)
