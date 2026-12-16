@@ -300,9 +300,58 @@ object BillingManager {
             return
         }
 
+        val currentUserId = SupabaseAuthManager.state.value.user?.id
+        if (currentUserId.isNullOrBlank()) {
+            _state.update {
+                it.copy(
+                    isError = true,
+                    statusMessage = "Please sign in first so your subscription links to your account."
+                )
+            }
+            return
+        }
+
+        // Guarantee RevenueCat is bound to this Supabase UUID before opening Google Play checkout.
+        val currentRcUser = runCatching { Purchases.sharedInstance.appUserID }.getOrNull()
+        if (lastSyncedUserId != currentUserId || currentRcUser != currentUserId) {
+            _state.update {
+                it.copy(
+                    purchasingPlanId = planId,
+                    isError = false,
+                    statusMessage = "Verifying account session..."
+                )
+            }
+            Purchases.sharedInstance.logInWith(
+                appUserID = currentUserId,
+                onError = { err ->
+                    _state.update {
+                        it.copy(
+                            purchasingPlanId = null,
+                            isError = true,
+                            statusMessage = "Account billing sync failed (${err.message}). Check internet and retry."
+                        )
+                    }
+                },
+                onSuccess = { _, _ ->
+                    lastSyncedUserId = currentUserId
+                    proceedPurchaseWithCatalog(activity, context.applicationContext, planId, displayDuration)
+                }
+            )
+            return
+        }
+
+        proceedPurchaseWithCatalog(activity, context.applicationContext, planId, displayDuration)
+    }
+
+    private fun proceedPurchaseWithCatalog(
+        activity: Activity,
+        appCtx: Context,
+        planId: String,
+        displayDuration: String
+    ) {
         val entry = synchronized(catalog) { catalog[planId] }
         if (entry != null) {
-            launchPurchase(activity, context.applicationContext, planId, displayDuration, entry)
+            launchPurchase(activity, appCtx, planId, displayDuration, entry)
             return
         }
 
@@ -360,7 +409,7 @@ object BillingManager {
                                 )
                                 synchronized(catalog) { catalog[planId] = direct }
                                 publishCatalogSnapshot()
-                                launchPurchase(activity, context.applicationContext, planId, displayDuration, direct)
+                                launchPurchase(activity, appCtx, planId, displayDuration, direct)
                             }
                         }
                     )
@@ -372,7 +421,7 @@ object BillingManager {
                     )
                     synchronized(catalog) { catalog[planId] = direct }
                     publishCatalogSnapshot()
-                    launchPurchase(activity, context.applicationContext, planId, displayDuration, direct)
+                    launchPurchase(activity, appCtx, planId, displayDuration, direct)
                 }
             }
         )
@@ -467,19 +516,25 @@ object BillingManager {
     private fun syncWalletAfterPurchase(appCtx: Context, label: String) {
         val beforeSeconds = SupabaseAuthManager.state.value.wallet?.secondsBalance ?: 0L
         scope.launch {
-            repeat(4) { attempt ->
+            repeat(8) { attempt ->
                 if (attempt > 0) delay(1500L)
-                SupabaseAuthManager.refreshWallet(appCtx)
-                val updated = SupabaseAuthManager.state.value.wallet?.secondsBalance ?: 0L
+                val synced = SupabaseAuthManager.syncBillingAndRefreshWallet(appCtx)
+                val updated = synced ?: SupabaseAuthManager.state.value.wallet?.secondsBalance ?: 0L
                 if (updated > beforeSeconds) {
                     _state.update {
                         it.copy(
                             isError = false,
-                            statusMessage = "$label added! Wallet updated."
+                            statusMessage = "$label verified and added to your wallet!"
                         )
                     }
                     return@launch
                 }
+            }
+            _state.update {
+                it.copy(
+                    isError = false,
+                    statusMessage = "Payment received by Google Play. Tap Refresh in a few seconds if quota hasn't updated yet."
+                )
             }
         }
     }

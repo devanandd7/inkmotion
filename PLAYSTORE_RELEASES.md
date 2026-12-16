@@ -20,3 +20,10 @@ Initial internal testing release of InkMotion with offline Gemma 4 E2B, Supabase
 - **Date:** 2026-12-16
 - **Release Notes:**
 Fixed release build startup crash caused by partial R8 package-scope optimization in WorkManagerInitializer.
+
+## Release: 1.0.2
+- **Version Code:** `3`
+- **Track:** Internal Testing
+- **Date:** 2026-12-16
+- **Release Notes:**
+Enforced pre-checkout RevenueCat user ID verification and added dual-layer instant billing verification (/v1/billing/sync) after Google Play purchase.

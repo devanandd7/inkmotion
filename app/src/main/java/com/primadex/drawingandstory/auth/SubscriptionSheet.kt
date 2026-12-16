@@ -305,7 +305,7 @@ fun InkMotionSubscriptionSheet(
                         if (!refreshing) {
                             refreshing = true
                             scope.launch {
-                                SupabaseAuthManager.refreshWallet(context)
+                                SupabaseAuthManager.syncBillingAndRefreshWallet(context)
                                 if (billingState.sdkConfigured) {
                                     BillingManager.refreshCatalog()
                                 }

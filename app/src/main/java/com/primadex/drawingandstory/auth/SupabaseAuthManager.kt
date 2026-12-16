@@ -673,6 +673,42 @@ object SupabaseAuthManager {
         syncAccountAndWallet(context)
     }
 
+    /**
+     * Triggers server-side billing verification (`/v1/billing/sync`) right after a Play purchase
+     * or restore, then refreshes local wallet state. Returns the latest `secondsBalance` if synced.
+     */
+    suspend fun syncBillingAndRefreshWallet(context: Context): Long? = withContext(Dispatchers.IO) {
+        val user = ensureFreshSession() ?: return@withContext null
+        val wUrl = workerBaseUrl()
+        if (wUrl.isNotBlank()) {
+            val syncedBalance = runCatching {
+                val req = Request.Builder()
+                    .url("$wUrl/v1/billing/sync")
+                    .addHeader("Authorization", "Bearer ${user.accessToken}")
+                    .addHeader("Content-Type", "application/json")
+                    .post("{}".toRequestBody(jsonMedia))
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    val body = resp.body.string()
+                    if (resp.isSuccessful) {
+                        val root = JsonParser.parseString(body).asJsonObject
+                        val walletObj = root.get("wallet")?.takeIf { it.isJsonObject }?.asJsonObject
+                        if (walletObj != null) {
+                            val parsed = parseWalletObject(walletObj)
+                            _state.update { it.copy(wallet = parsed) }
+                            parsed.secondsBalance
+                        } else null
+                    } else null
+                }
+            }.getOrNull()
+            if (syncedBalance != null) {
+                return@withContext syncedBalance
+            }
+        }
+        syncAccountAndWallet(context)
+        _state.value.wallet?.secondsBalance
+    }
+
     suspend fun signOut() = withContext(Dispatchers.IO) {
         val token = _state.value.user?.accessToken
         if (!token.isNullOrBlank() && isConfigured()) {
