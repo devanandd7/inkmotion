@@ -57,8 +57,59 @@ object DomainAssetsRepository {
     private var worldCountries: Map<String, MapCountryEntry>? = null
     private var worldWidth = 1000f
     private var worldHeight = 500f
+    private var indiaOfficialData: IndiaMapAsset? = null
+    private var indiaHistoricalData: IndiaMapAsset? = null
     private var bioIndex: List<BioiconEntry>? = null
     private val loadLock = Any()
+
+    private data class IndiaMapAsset(
+        val license: String,
+        val minLon: Float,
+        val maxLon: Float,
+        val minLat: Float,
+        val maxLat: Float,
+        val primaryRings: List<List<Pair<Float, Float>>>,
+        val extendedRings: List<List<Pair<Float, Float>>>
+    )
+
+    private val INDIA_PLACE_KEYWORDS = setOf(
+        "india", "bharat", "hindustan", "dandi", "sabarmati", "champaran", "porbandar",
+        "ahmedabad", "gujarat", "delhi", "new delhi", "mumbai", "bombay", "kolkata",
+        "calcutta", "lahore", "amritsar", "wardha", "chauri", "kashmir", "ladakh",
+        "bihar", "bengal", "punjab", "partition", "quit india", "swaraj", "satyagraha",
+        "mahatma", "gandhi"
+    )
+
+    private val HISTORICAL_INDIA_KEYWORDS = setOf(
+        "historical", "1947", "1942", "1930", "1920", "1917", "1915", "1869", "1857",
+        "undivided", "british", "partition", "dandi", "sabarmati", "champaran", "porbandar",
+        "lahore", "khilafat", "quit india", "gandhi"
+    )
+
+    private val INDIA_CITY_COORDS = mapOf(
+        "porbandar" to Pair(21.64f, 69.63f),
+        "sabarmati" to Pair(23.06f, 72.58f),
+        "ahmedabad" to Pair(23.02f, 72.57f),
+        "dandi" to Pair(20.89f, 72.80f),
+        "champaran" to Pair(26.65f, 84.91f),
+        "motihari" to Pair(26.65f, 84.91f),
+        "delhi" to Pair(28.61f, 77.21f),
+        "mumbai" to Pair(19.07f, 72.88f),
+        "bombay" to Pair(19.07f, 72.88f),
+        "kolkata" to Pair(22.57f, 88.36f),
+        "calcutta" to Pair(22.57f, 88.36f),
+        "lahore" to Pair(31.55f, 74.36f),
+        "amritsar" to Pair(31.63f, 74.87f),
+        "wardha" to Pair(20.74f, 78.60f),
+        "chauri" to Pair(26.65f, 83.58f),
+        "srinagar" to Pair(34.08f, 74.79f),
+        "kashmir" to Pair(34.08f, 74.79f),
+        "leh" to Pair(34.15f, 77.57f),
+        "ladakh" to Pair(34.15f, 77.57f),
+        "gujarat" to Pair(22.25f, 71.19f),
+        "bihar" to Pair(25.60f, 85.13f),
+        "bengal" to Pair(22.98f, 87.85f)
+    )
 
     private val httpClient by lazy {
         OkHttpClient.Builder()
@@ -118,28 +169,247 @@ object DomainAssetsRepository {
         }
     }
 
+    private fun ensureIndiaMap(context: Context, historical: Boolean): IndiaMapAsset? {
+        val cached = if (historical) indiaHistoricalData else indiaOfficialData
+        if (cached != null) return cached
+        synchronized(loadLock) {
+            val recheck = if (historical) indiaHistoricalData else indiaOfficialData
+            if (recheck != null) return recheck
+            val assetPath = if (historical) "maps/india_historical.json" else "maps/india_official.json"
+            return try {
+                val json = context.assets.open(assetPath).bufferedReader().use { it.readText() }
+                val root = JSONObject(json)
+                val b = root.getJSONObject("bounds")
+                fun parseRingArray(arr: JSONArray?): List<List<Pair<Float, Float>>> {
+                    if (arr == null) return emptyList()
+                    val out = ArrayList<List<Pair<Float, Float>>>(arr.length())
+                    for (i in 0 until arr.length()) {
+                        val ring = arr.optJSONArray(i) ?: continue
+                        val pts = ArrayList<Pair<Float, Float>>(ring.length())
+                        for (j in 0 until ring.length()) {
+                            val pt = ring.optJSONArray(j) ?: continue
+                            pts.add(pt.optDouble(0).toFloat() to pt.optDouble(1).toFloat())
+                        }
+                        if (pts.size >= 3) out.add(pts)
+                    }
+                    return out
+                }
+                val asset = IndiaMapAsset(
+                    license = root.optString("license", "Survey of India aligned India boundary (MIT)"),
+                    minLon = b.getDouble("minLon").toFloat(),
+                    maxLon = b.getDouble("maxLon").toFloat(),
+                    minLat = b.getDouble("minLat").toFloat(),
+                    maxLat = b.getDouble("maxLat").toFloat(),
+                    primaryRings = parseRingArray(root.optJSONArray("indiaRings")),
+                    extendedRings = parseRingArray(root.optJSONArray("extendedRings"))
+                )
+                if (historical) indiaHistoricalData = asset else indiaOfficialData = asset
+                asset
+            } catch (e: Exception) {
+                Log.w("DomainAssets", "Failed loading $assetPath", e)
+                null
+            }
+        }
+    }
+
+    private fun buildIndiaSpecificMapStrokes(
+        context: Context,
+        regionQuery: String,
+        targetBox: RectF,
+        highlightColor: Int
+    ): List<InkStroke> {
+        val lower = regionQuery.lowercase()
+        val isHistorical = HISTORICAL_INDIA_KEYWORDS.any { it in lower }
+        val asset = ensureIndiaMap(context, isHistorical) ?: return emptyList()
+
+        val lonSpan = (asset.maxLon - asset.minLon).coerceAtLeast(1f)
+        val latSpan = (asset.maxLat - asset.minLat).coerceAtLeast(1f)
+        val padScale = min(targetBox.width() / lonSpan, targetBox.height() / latSpan) * 0.90f
+        val drawW = lonSpan * padScale
+        val drawH = latSpan * padScale
+        val offX = targetBox.left + (targetBox.width() - drawW) / 2f
+        val offY = targetBox.top + (targetBox.height() - drawH) / 2f
+
+        fun projLonLat(lon: Float, lat: Float): PointF {
+            val x = offX + (lon - asset.minLon) * padScale
+            val y = offY + (asset.maxLat - lat) * padScale
+            return PointF(
+                x.coerceIn(targetBox.left + 3f, targetBox.right - 3f),
+                y.coerceIn(targetBox.top + 3f, targetBox.bottom - 3f)
+            )
+        }
+
+        val fillLayers = mutableListOf<SvgFillLayer>()
+        val strokes = mutableListOf<InkStroke>()
+        val outlineColor = Color.parseColor("#1E293B")
+        val primaryFill = if (isHistorical) Color.parseColor("#FEF3C7") else Color.parseColor("#DBEAFE")
+        val extFill = Color.parseColor("#FDE68A")
+        val sw = max(2.2f, min(targetBox.width(), targetBox.height()) * 0.009f)
+
+        fun addRings(rings: List<List<Pair<Float, Float>>>, fillCol: Int, drawOutline: Boolean) {
+            for (ring in rings) {
+                val pts = ring.map { (lon, lat) -> projLonLat(lon, lat) }
+                if (pts.size < 3) continue
+                val path = Path().apply {
+                    moveTo(pts[0].x, pts[0].y)
+                    for (k in 1 until pts.size) lineTo(pts[k].x, pts[k].y)
+                    close()
+                }
+                val b = RectF().also { path.computeBounds(it, true) }
+                fillLayers.add(SvgFillLayer(path, fillCol, b))
+                if (drawOutline && pts.size >= 6) {
+                    strokes.add(InkStroke(pts, outlineColor, sw))
+                }
+            }
+        }
+
+        if (asset.extendedRings.isNotEmpty()) {
+            addRings(asset.extendedRings, extFill, drawOutline = true)
+        }
+        addRings(asset.primaryRings, primaryFill, drawOutline = true)
+
+        // Keep top ~18 longest boundary strokes so drawing stays snappy while showing full India + J&K
+        val keptBoundaries = if (strokes.size > 18) {
+            strokes.withIndex().sortedByDescending { it.value.length }.take(18).sortedBy { it.index }.map { it.value }
+        } else strokes
+
+        val out = mutableListOf<InkStroke>()
+        out.addAll(keptBoundaries)
+
+        val mapBounds = RectF(offX, offY, offX + drawW, offY + drawH)
+        if (fillLayers.isNotEmpty()) {
+            out.add(
+                InkStroke(
+                    points = listOf(PointF(mapBounds.left, mapBounds.centerY()), PointF(mapBounds.right, mapBounds.centerY())),
+                    color = highlightColor,
+                    width = 1f,
+                    fillLayers = fillLayers,
+                    revealBounds = mapBounds
+                )
+            )
+        }
+
+        // Plot lat-long markers & animated dotted route if specific Indian cities/places appear
+        val matchedPins = mutableListOf<Pair<String, PointF>>()
+        if ("dandi" in lower || "sabarmati" in lower) {
+            INDIA_CITY_COORDS["sabarmati"]?.let { matchedPins.add("Sabarmati" to projLonLat(it.second, it.first)) }
+            INDIA_CITY_COORDS["dandi"]?.let { matchedPins.add("Dandi" to projLonLat(it.second, it.first)) }
+        } else {
+            for ((city, coord) in INDIA_CITY_COORDS) {
+                if (city in lower && matchedPins.none { it.first.equals(city, true) }) {
+                    matchedPins.add(city.replaceFirstChar { it.uppercase() } to projLonLat(coord.second, coord.first))
+                    if (matchedPins.size >= 3) break
+                }
+            }
+        }
+        if (matchedPins.isEmpty() && ("partition" in lower || "1947" in lower)) {
+            INDIA_CITY_COORDS["delhi"]?.let { matchedPins.add("Delhi" to projLonLat(it.second, it.first)) }
+            INDIA_CITY_COORDS["lahore"]?.let { matchedPins.add("Lahore" to projLonLat(it.second, it.first)) }
+        }
+
+        // Animated dashed route connecting 2 matched cities (e.g. Sabarmati -> Dandi 24-day march)
+        val routeColor = Color.parseColor("#DC2626")
+        if (matchedPins.size >= 2) {
+            val pA = matchedPins[0].second
+            val pB = matchedPins[1].second
+            val dashCount = 7
+            for (d in 0 until dashCount) {
+                val f0 = d.toFloat() / dashCount
+                val f1 = (d + 0.55f) / dashCount
+                out.add(
+                    InkStroke(
+                        points = listOf(
+                            PointF(pA.x + (pB.x - pA.x) * f0, pA.y + (pB.y - pA.y) * f0),
+                            PointF(pA.x + (pB.x - pA.x) * f1, pA.y + (pB.y - pA.y) * f1)
+                        ),
+                        color = routeColor,
+                        width = sw * 1.4f
+                    )
+                )
+            }
+        }
+
+        // Draw crisp pin dots + labels right on the projected lat-long points (alternate above/below to avoid overlap)
+        val pinR = max(5.5f, min(targetBox.width(), targetBox.height()) * 0.025f)
+        val placedLabelCenters = mutableListOf<PointF>()
+        for ((pinIdx, pair) in matchedPins.withIndex()) {
+            val (cityName, pt) = pair
+            val ringPts = (0..14).map { k ->
+                val a = k * 2.0 * Math.PI / 14.0
+                PointF(pt.x + (kotlin.math.cos(a) * pinR).toFloat(), pt.y + (kotlin.math.sin(a) * pinR).toFloat())
+            }
+            out.add(InkStroke(ringPts, routeColor, sw * 1.3f, fill = true))
+            val placeBelow = pinIdx % 2 == 1 || placedLabelCenters.any { kotlin.math.abs(it.x - pt.x) < 95f && kotlin.math.abs(it.y - pt.y) < 42f }
+            val lblTop = if (placeBelow) {
+                (pt.y + pinR + 4f).coerceAtMost(targetBox.bottom - 26f)
+            } else {
+                (pt.y - pinR - 30f).coerceAtLeast(targetBox.top)
+            }
+            val lblBot = (lblTop + 26f).coerceAtMost(targetBox.bottom)
+            placedLabelCenters.add(PointF(pt.x, (lblTop + lblBot) / 2f))
+            val lblBox = RectF(
+                (pt.x - 90f).coerceAtLeast(targetBox.left),
+                lblTop,
+                (pt.x + 90f).coerceAtMost(targetBox.right),
+                lblBot
+            )
+            out.add(
+                InkStroke(
+                    points = listOf(PointF(lblBox.left, lblBox.centerY()), PointF(lblBox.right, lblBox.centerY())),
+                    color = outlineColor,
+                    width = 2f,
+                    textReveal = com.primadex.drawingandstory.export.TextRevealSpec(
+                        lines = listOf(cityName),
+                        startX = lblBox.centerX(),
+                        startY = lblBox.bottom - 4f,
+                        textSize = max(14f, pinR * 2.1f),
+                        lineHeight = max(18f, pinR * 2.4f),
+                        color = routeColor,
+                        alignCenter = true,
+                        bounds = lblBox
+                    )
+                )
+            )
+        }
+        return out
+    }
+
     fun buildMapStrokes(
         context: Context,
         regionQuery: String,
         targetBox: RectF,
         highlightColor: Int
     ): List<InkStroke> {
+        val lowerQuery = regionQuery.lowercase()
+        if (INDIA_PLACE_KEYWORDS.any { it in lowerQuery }) {
+            val indiaResult = buildIndiaSpecificMapStrokes(context, regionQuery, targetBox, highlightColor)
+            if (indiaResult.isNotEmpty()) return indiaResult
+        }
+
         val countries = ensureMaps(context)
         if (countries.isEmpty()) return emptyList()
 
-        val tokens = regionQuery.split(',', '|', ';')
+        val tokens = regionQuery.split(',', '|', ';', ' ')
             .map { it.trim().lowercase() }
-            .filter { it.isNotEmpty() }
+            .filter { it.length >= 2 }
 
         val highlightIds = mutableSetOf<String>()
-        var showWorld = tokens.isEmpty() || tokens.any { it == "world" || it == "earth" || it == "globe" }
-        for (t in tokens) {
-            val code = COUNTRY_ALIASES[t] ?: t.uppercase()
-            if (countries.containsKey(code)) {
+        // Check multi-word country aliases first (e.g. "south africa", "united states")
+        for ((alias, code) in COUNTRY_ALIASES) {
+            if (alias.length >= 3 && alias in lowerQuery && countries.containsKey(code)) {
                 highlightIds.add(code)
-            } else {
-                countries.values.firstOrNull { it.name.lowercase().contains(t) }?.let {
-                    highlightIds.add(it.id)
+            }
+        }
+        var showWorld = lowerQuery.isBlank() || tokens.any { it == "world" || it == "earth" || it == "globe" }
+        if (highlightIds.isEmpty()) {
+            for (t in tokens) {
+                val code = COUNTRY_ALIASES[t] ?: t.uppercase()
+                if (countries.containsKey(code)) {
+                    highlightIds.add(code)
+                } else {
+                    countries.values.firstOrNull { it.name.lowercase() == t }?.let {
+                        highlightIds.add(it.id)
+                    }
                 }
             }
         }
@@ -187,6 +457,10 @@ object DomainAssetsRepository {
             postTranslate(offX, offY)
         }
 
+        // Strict targetBox clip path so neighbor countries NEVER bleed onto scene title or expand orange loop
+        val strictClipBox = RectF(offX, offY, offX + drawW, offY + drawH)
+        val clipPath = Path().apply { addRect(strictClipBox, Path.Direction.CW) }
+
         val outStrokes = mutableListOf<InkStroke>()
         val fillLayers = mutableListOf<SvgFillLayer>()
         val strokeSamples = mutableListOf<InkStroke>()
@@ -202,15 +476,18 @@ object DomainAssetsRepository {
             if (!RectF.intersects(rawB, viewBounds)) continue
 
             val mapped = Path(raw).apply { transform(matrix) }
+            mapped.op(clipPath, Path.Op.INTERSECT)
             val mb = RectF().also { mapped.computeBounds(it, true) }
+            if (mb.width() < 2f || mb.height() < 2f) continue
             fillLayers.add(SvgFillLayer(mapped, contextFillColor, mb))
             if (mb.width() + mb.height() > 28f) {
-                samplePath(mapped, contextBorderColor, 1.8f, maxSteps = 26)?.let { strokeSamples.add(it) }
+                samplePath(mapped, contextBorderColor, 1.8f, maxSteps = 26, clipRect = strictClipBox)?.let { strokeSamples.add(it) }
             }
         }
 
         for ((_, raw) in parsedHighlight) {
             val mapped = Path(raw).apply { transform(matrix) }
+            mapped.op(clipPath, Path.Op.INTERSECT)
             val mb = RectF().also { mapped.computeBounds(it, true) }
             fillLayers.add(SvgFillLayer(mapped, highlightColor, mb))
             val pm = PathMeasure(mapped, false)
@@ -221,7 +498,7 @@ object DomainAssetsRepository {
                     val pts = ArrayList<PointF>(steps + 1)
                     for (s in 0..steps) {
                         if (pm.getPosTan(pm.length * s / steps, pos, null)) {
-                            pts.add(PointF(pos[0], pos[1]))
+                            pts.add(PointF(pos[0].coerceIn(strictClipBox.left, strictClipBox.right), pos[1].coerceIn(strictClipBox.top, strictClipBox.bottom)))
                         }
                     }
                     if (pts.size >= 2) strokeSamples.add(InkStroke(pts, outlineColor, 2.8f))
@@ -239,21 +516,20 @@ object DomainAssetsRepository {
 
         outStrokes.addAll(kept)
         if (fillLayers.isNotEmpty()) {
-            val mapBounds = RectF(offX, offY, offX + drawW, offY + drawH)
             outStrokes.add(
                 InkStroke(
-                    points = listOf(PointF(mapBounds.left, mapBounds.centerY()), PointF(mapBounds.right, mapBounds.centerY())),
+                    points = listOf(PointF(strictClipBox.left, strictClipBox.centerY()), PointF(strictClipBox.right, strictClipBox.centerY())),
                     color = highlightColor,
                     width = 1f,
                     fillLayers = fillLayers,
-                    revealBounds = mapBounds
+                    revealBounds = strictClipBox
                 )
             )
         }
         return outStrokes
     }
 
-    private fun samplePath(path: Path, color: Int, width: Float, maxSteps: Int): InkStroke? {
+    private fun samplePath(path: Path, color: Int, width: Float, maxSteps: Int, clipRect: RectF? = null): InkStroke? {
         val pm = PathMeasure(path, false)
         if (pm.length < 6f) return null
         val steps = ceil(pm.length / 12f).toInt().coerceIn(6, maxSteps)
@@ -261,7 +537,9 @@ object DomainAssetsRepository {
         val pts = ArrayList<PointF>(steps + 1)
         for (i in 0..steps) {
             if (pm.getPosTan(pm.length * i / steps, pos, null)) {
-                pts.add(PointF(pos[0], pos[1]))
+                val px = clipRect?.let { pos[0].coerceIn(it.left, it.right) } ?: pos[0]
+                val py = clipRect?.let { pos[1].coerceIn(it.top, it.bottom) } ?: pos[1]
+                pts.add(PointF(px, py))
             }
         }
         return if (pts.size >= 2) InkStroke(pts, color, width) else null
@@ -373,8 +651,9 @@ object DomainAssetsRepository {
         val q = personQuery.lowercase().trim()
         bitmapCache[q]?.let { return it }
 
-        // 1. Offline bundled portraits (Lincoln + 2026 Indian leaders)
+        // 1. Offline bundled verified portraits (Gandhi + Lincoln + 2026 Indian leaders)
         val offlineAsset = when {
+            "gandhi" in q || "mahatma" in q || "mohandas" in q || "satyagraha" in q -> "portraits/mahatma_gandhi.jpg"
             "lincoln" in q || "abraham" in q -> "portraits/abraham_lincoln.jpg"
             "modi" in q || "narendra" in q -> "portraits/narendra_modi.jpg"
             "rahul" in q -> "portraits/rahul_gandhi.png"
@@ -471,6 +750,9 @@ object DomainAssetsRepository {
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
                 val obj = JSONObject(resp.body.string())
+                // Skip disambiguation pages or non-person unrelated matches
+                val typeStr = obj.optString("type", "")
+                if (typeStr == "disambiguation") return null
                 obj.optJSONObject("thumbnail")?.optString("source")?.takeIf { it.isNotBlank() }
                     ?: obj.optJSONObject("originalimage")?.optString("source")?.takeIf { it.isNotBlank() }
             }

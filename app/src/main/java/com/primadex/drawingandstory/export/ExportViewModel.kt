@@ -114,6 +114,12 @@ class ExportViewModel : ViewModel() {
                     totalDurationsUs.add(drawUs + holdTailUs)
                 }
 
+                val ttsMs = System.currentTimeMillis() - exportStartMs
+                val videoDurSec = totalDurationsUs.sum() / 1_000_000.0
+                android.util.Log.i(
+                    "ExportViewModel",
+                    "TTS complete for $sceneCount scenes (${String.format(java.util.Locale.US, "%.1f", videoDurSec)}s) in ${ttsMs}ms"
+                )
                 val combinedAudio = if (hasAudio) {
                     PcmData(baseRate, baseChannels, 2, audioOut.toByteArray())
                 } else null
@@ -125,6 +131,7 @@ class ExportViewModel : ViewModel() {
                     )
                 }
 
+                val sceneTimings = scenePcms.map { it?.segmentTimings ?: emptyList() }
                 val animation = withContext(Dispatchers.Default) {
                     StoryAnimation(
                         context = context.applicationContext,
@@ -132,7 +139,8 @@ class ExportViewModel : ViewModel() {
                         width = VideoExporter.WIDTH,
                         height = VideoExporter.HEIGHT,
                         sceneTotalDurationsUs = totalDurationsUs,
-                        sceneDrawDurationsUs = drawDurationsUs
+                        sceneDrawDurationsUs = drawDurationsUs,
+                        sceneSegmentTimings = sceneTimings
                     )
                 }
 

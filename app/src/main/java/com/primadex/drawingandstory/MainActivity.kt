@@ -45,6 +45,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountCircle
@@ -74,6 +75,7 @@ import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
@@ -98,6 +100,8 @@ import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -153,12 +157,17 @@ import com.primadex.drawingandstory.story.LocalModelStatus
 import com.primadex.drawingandstory.story.Story
 import com.primadex.drawingandstory.story.StoryItem
 import com.primadex.drawingandstory.story.StoryboardViewModel
+import com.primadex.drawingandstory.story.allowedDurationsForModel
 import com.primadex.drawingandstory.story.estimatedStoryDurationUs
+import com.primadex.drawingandstory.story.targetSpecFor
 import com.primadex.drawingandstory.telemetry.InkMotionTelemetry
+import com.primadex.drawingandstory.telemetry.MongoLogUploader
 import com.primadex.drawingandstory.telemetry.MonthlyTelemetryWorker
 import com.primadex.drawingandstory.ui.WhiteboardMiniGame
 import com.primadex.drawingandstory.ui.theme.DrawingAndStoryTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -241,17 +250,67 @@ fun InkMotionGeminiApp() {
         }
     }
 
+    var lastSyncedClerkUid by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(clerkUser?.id, storyState.pendingQueue.size, storyState.isLoading) {
         val u = clerkUser
+        val email = u?.emailAddresses?.firstOrNull()?.emailAddress
+        val phone = u?.phoneNumbers?.firstOrNull()?.phoneNumber
+        val fullName = listOfNotNull(u?.firstName, u?.lastName)
+            .joinToString(" ")
+            .trim()
+            .ifBlank { null }
+        val username = u?.username
+        val imageUrl = u?.imageUrl
+        val authMethod = when {
+            u == null -> null
+            !email.isNullOrBlank() && !phone.isNullOrBlank() -> "clerk_email_phone"
+            !phone.isNullOrBlank() -> "phone"
+            !email.isNullOrBlank() -> "email_or_oauth"
+            else -> "clerk"
+        }
+
         InkMotionTelemetry.updateClerkUser(
             userId = u?.id,
-            email = u?.emailAddresses?.firstOrNull()?.emailAddress
+            email = email,
+            phoneNumber = phone,
+            fullName = fullName,
+            username = username,
+            imageUrl = imageUrl,
+            authMethod = authMethod
         )
         if (u != null) {
+            if (lastSyncedClerkUid != u.id) {
+                lastSyncedClerkUid = u.id
+                // Persist signed-in Clerk user immediately into MongoDB user_profiles + WorkManager retry backup
+                MonthlyTelemetryWorker.syncUserProfileNow(
+                    context = context,
+                    clerkUserId = u.id,
+                    email = email,
+                    phoneNumber = phone,
+                    fullName = fullName,
+                    username = username,
+                    imageUrl = imageUrl,
+                    authMethod = authMethod
+                )
+                withContext(Dispatchers.IO) {
+                    MongoLogUploader.upsertUserProfile(
+                        context = context,
+                        clerkUserId = u.id,
+                        email = email,
+                        phoneNumber = phone,
+                        fullName = fullName,
+                        username = username,
+                        imageUrl = imageUrl,
+                        authMethod = authMethod
+                    )
+                }
+            }
             if (showAuthSheet) showAuthSheet = false
             if (storyState.pendingQueue.isNotEmpty() && !storyState.isLoading) {
                 storyboardVm.flushPendingQueue()
             }
+        } else {
+            lastSyncedClerkUid = null
         }
     }
 
@@ -570,7 +629,8 @@ fun InkMotionGeminiApp() {
                                     val fullName = listOfNotNull(signedInUser.firstName, signedInUser.lastName)
                                         .joinToString(" ")
                                         .ifBlank { signedInUser.username ?: "InkMotion Creator" }
-                                    val email = signedInUser.emailAddresses?.firstOrNull()?.emailAddress
+                                    val contactLabel = signedInUser.emailAddresses?.firstOrNull()?.emailAddress
+                                        ?: signedInUser.phoneNumbers.firstOrNull()?.phoneNumber
                                         ?: signedInUser.id
                                     Text(
                                         text = fullName,
@@ -581,7 +641,7 @@ fun InkMotionGeminiApp() {
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = email,
+                                        text = contactLabel,
                                         color = TextMuted,
                                         fontSize = 11.sp,
                                         maxLines = 1,
@@ -800,8 +860,8 @@ fun InkMotionGeminiApp() {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .aspectRatio(16f / 9.5f)
-                                                .clip(RoundedCornerShape(20.dp))
+                                                .aspectRatio(16f / 9f)
+                                                .clip(RoundedCornerShape(18.dp))
                                         ) {
                                             WhiteboardMiniGame(statusText = storyState.loadingStatus)
                                         }
@@ -1100,9 +1160,15 @@ fun InkMotionGeminiApp() {
                     }
                 }
 
+                val isLocalSelected = storyState.selectedModel == "gemma4-e2b-local"
+                val activeDurLabel = targetSpecFor(
+                    storyState.selectedModel,
+                    storyState.selectedDuration,
+                    storyState.customDurationMinutes
+                ).label
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "${storyState.selectedVoice.shortLabel} • ${storyState.selectedDuration.label} • Saved locally",
+                    text = "${storyState.selectedVoice.shortLabel} • $activeDurLabel${if (isLocalSelected) " (Local lock)" else ""} • Saved locally",
                     color = TextMuted.copy(alpha = 0.7f),
                     fontSize = 11.sp
                 )
@@ -1120,6 +1186,7 @@ fun InkMotionGeminiApp() {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp)
                         .padding(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -1187,22 +1254,103 @@ fun InkMotionGeminiApp() {
                         }
                     }
 
-                    // Duration Selection (30s to 3m, saved locally)
+                    // Duration Selection (DeepSeek: 3m-30m + Custom, Local Gemma 4 E2B: locked to 1m)
+                    val isLocalSelected = storyState.selectedModel == "gemma4-e2b-local"
+                    val allowedDurations = allowedDurationsForModel(storyState.selectedModel)
+                    val activeSpec = targetSpecFor(
+                        storyState.selectedModel,
+                        storyState.selectedDuration,
+                        storyState.customDurationMinutes
+                    )
                     SheetSection(
                         icon = Icons.Rounded.Schedule,
                         title = "Video Duration",
-                        subtitle = "Structured script length (30 sec – 3 min)"
+                        subtitle = if (isLocalSelected) {
+                            "Locked to 1 min for offline Local Gemma 4 E2B"
+                        } else {
+                            "DeepSeek Cloud length: ${activeSpec.label} (~${activeSpec.chaptersCount} chapters, ~${activeSpec.targetWords} words)"
+                        }
                     ) {
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            DurationPreset.entries.forEach { d ->
-                                SelectableChip(
-                                    label = d.label,
-                                    selected = d == storyState.selectedDuration,
-                                    onClick = { storyboardVm.selectDuration(d) }
-                                )
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                allowedDurations.forEach { d ->
+                                    val chipLabel = when {
+                                        isLocalSelected -> "${d.label} (Locked)"
+                                        d == DurationPreset.CUSTOM && storyState.selectedDuration == DurationPreset.CUSTOM ->
+                                            "Custom (${storyState.customDurationMinutes}m)"
+                                        else -> d.label
+                                    }
+                                    SelectableChip(
+                                        label = chipLabel,
+                                        selected = d == storyState.selectedDuration,
+                                        onClick = { storyboardVm.selectDuration(d) }
+                                    )
+                                }
+                            }
+                            if (!isLocalSelected && storyState.selectedDuration == DurationPreset.CUSTOM) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = SurfaceCard,
+                                    border = BorderStroke(1.dp, BorderSubtle),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = "Custom: ${storyState.customDurationMinutes} min",
+                                                color = TextMain,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                IconButton(
+                                                    onClick = { storyboardVm.setCustomDurationMinutes(storyState.customDurationMinutes - 1) },
+                                                    modifier = Modifier.size(30.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.Remove, contentDescription = "Decrease minutes", tint = TextMain, modifier = Modifier.size(18.dp))
+                                                }
+                                                IconButton(
+                                                    onClick = { storyboardVm.setCustomDurationMinutes(storyState.customDurationMinutes + 1) },
+                                                    modifier = Modifier.size(30.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.Add, contentDescription = "Increase minutes", tint = TextMain, modifier = Modifier.size(18.dp))
+                                                }
+                                            }
+                                        }
+                                        Slider(
+                                            value = storyState.customDurationMinutes.toFloat(),
+                                            onValueChange = { storyboardVm.setCustomDurationMinutes(it.toInt()) },
+                                            valueRange = 3f..30f,
+                                            steps = 26,
+                                            colors = SliderDefaults.colors(
+                                                thumbColor = AccentSky,
+                                                activeTrackColor = AccentSky,
+                                                inactiveTrackColor = BorderSubtle
+                                            )
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text("3m min", color = TextMuted, fontSize = 11.sp)
+                                            Text("~${activeSpec.targetWords} words • ${activeSpec.chaptersCount} ch", color = AccentSky, fontSize = 11.sp)
+                                            Text("30m max", color = TextMuted, fontSize = 11.sp)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

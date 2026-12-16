@@ -64,6 +64,8 @@ object IconifySvgParser {
 
         val styleStack = ArrayDeque<InheritedStyle>()
         styleStack.addLast(InheritedStyle(matrix = baseMatrix))
+        val nonDrawableTags = setOf("defs", "clippath", "mask", "symbol", "lineargradient", "radialgradient", "pattern", "filter", "style", "title", "desc")
+        var ignoredDepth = 0
 
         val wrappedXml = "<svg>${svg.body}</svg>"
         try {
@@ -74,13 +76,21 @@ object IconifySvgParser {
                 when (event) {
                     XmlPullParser.START_TAG -> {
                         val tag = parser.name?.lowercase() ?: ""
+                        if (ignoredDepth > 0 || tag in nonDrawableTags) {
+                            ignoredDepth++
+                            event = parser.next()
+                            continue
+                        }
                         val parent = styleStack.last()
-                        val localFill = parser.getAttributeValue(null, "fill") ?: parent.fill
-                        val localStroke = parser.getAttributeValue(null, "stroke") ?: parent.stroke
-                        val localStrokeW = parser.getAttributeValue(null, "stroke-width")?.toFloatOrNull() ?: parent.strokeWidth
-                        val localOp = parser.getAttributeValue(null, "opacity")?.toFloatOrNull() ?: 1f
-                        val localFillOp = parser.getAttributeValue(null, "fill-opacity")?.toFloatOrNull() ?: parent.fillOpacity
-                        val localStrokeOp = parser.getAttributeValue(null, "stroke-opacity")?.toFloatOrNull() ?: parent.strokeOpacity
+                        val cssMap = parseInlineStyle(parser.getAttributeValue(null, "style"))
+                        val rawFillAttr = parser.getAttributeValue(null, "fill") ?: cssMap["fill"]
+                        val localFill = rawFillAttr ?: parent.fill
+                        val localStroke = parser.getAttributeValue(null, "stroke") ?: cssMap["stroke"] ?: parent.stroke
+                        val localStrokeW = (parser.getAttributeValue(null, "stroke-width") ?: cssMap["stroke-width"])
+                            ?.removeSuffix("px")?.toFloatOrNull() ?: parent.strokeWidth
+                        val localOp = (parser.getAttributeValue(null, "opacity") ?: cssMap["opacity"])?.toFloatOrNull() ?: 1f
+                        val localFillOp = (parser.getAttributeValue(null, "fill-opacity") ?: cssMap["fill-opacity"])?.toFloatOrNull() ?: parent.fillOpacity
+                        val localStrokeOp = (parser.getAttributeValue(null, "stroke-opacity") ?: cssMap["stroke-opacity"])?.toFloatOrNull() ?: parent.strokeOpacity
 
                         val combinedOp = (parent.opacity * localOp).coerceIn(0f, 1f)
                         val nextMatrix = Matrix(parent.matrix)
@@ -105,12 +115,22 @@ object IconifySvgParser {
                             val transformed = Path(rawPath).apply { transform(curStyle.matrix) }
                             val bounds = RectF().also { transformed.computeBounds(it, true) }
                             val area = bounds.width() * bounds.height()
+                            val isFullBleedUnfilledRect = tag == "rect" &&
+                                rawFillAttr == null &&
+                                curStyle.fill == null &&
+                                bounds.width() >= targetBox.width() * 0.86f &&
+                                bounds.height() >= targetBox.height() * 0.86f
 
-                            val fillColor = resolveSvgColor(
-                                curStyle.fill,
-                                defaultIfUnset = if (tag == "line" || tag == "polyline") null else "#1E293B",
-                                alphaMul = curStyle.opacity * curStyle.fillOpacity
-                            )
+                            // Respect inherited fill="none" strictly, keep SVG spec default black fill when unset
+                            val fillColor = if (isFullBleedUnfilledRect) {
+                                null
+                            } else {
+                                resolveSvgColor(
+                                    curStyle.fill,
+                                    defaultIfUnset = if (tag == "line" || tag == "polyline") null else "#1E293B",
+                                    alphaMul = curStyle.opacity * curStyle.fillOpacity
+                                )
+                            }
                             if (fillColor != null && area > 1f) {
                                 fillLayers.add(SvgFillLayer(transformed, fillColor, bounds))
                                 derivedOutlineCandidates.add(transformed to bounds.width() + bounds.height())
@@ -129,7 +149,11 @@ object IconifySvgParser {
                         }
                     }
                     XmlPullParser.END_TAG -> {
-                        if (styleStack.size > 1) styleStack.removeLast()
+                        if (ignoredDepth > 0) {
+                            ignoredDepth--
+                        } else if (styleStack.size > 1) {
+                            styleStack.removeLast()
+                        }
                     }
                 }
                 event = parser.next()
@@ -292,6 +316,20 @@ object IconifySvgParser {
             }
         }
         return matrix
+    }
+
+    private fun parseInlineStyle(styleAttr: String?): Map<String, String> {
+        if (styleAttr.isNullOrBlank()) return emptyMap()
+        val out = HashMap<String, String>(6)
+        styleAttr.split(';').forEach { decl ->
+            val idx = decl.indexOf(':')
+            if (idx > 0 && idx < decl.length - 1) {
+                val k = decl.substring(0, idx).trim().lowercase()
+                val v = decl.substring(idx + 1).trim()
+                if (k.isNotEmpty() && v.isNotEmpty()) out[k] = v
+            }
+        }
+        return out
     }
 
     private fun resolveSvgColor(raw: String?, defaultIfUnset: String?, alphaMul: Float): Int? {

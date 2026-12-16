@@ -100,6 +100,11 @@ data class MonthlyTelemetryBucket(
     val installId: String,
     val clerkUserId: String? = null,
     val clerkUserEmail: String? = null,
+    val clerkPhoneNumber: String? = null,
+    val clerkFullName: String? = null,
+    val clerkUsername: String? = null,
+    val clerkImageUrl: String? = null,
+    val authMethod: String? = null,
     val appVersionName: String,
     val appVersionCode: Int,
     val deviceModel: String,
@@ -132,6 +137,11 @@ object InkMotionTelemetry {
     private const val KEY_PENDING_CRASH = "pending_fatal_crash_json"
     private const val KEY_CLERK_UID = "clerk_user_id"
     private const val KEY_CLERK_EMAIL = "clerk_user_email"
+    private const val KEY_CLERK_PHONE = "clerk_user_phone"
+    private const val KEY_CLERK_NAME = "clerk_user_name"
+    private const val KEY_CLERK_USERNAME = "clerk_user_username"
+    private const val KEY_CLERK_IMAGE = "clerk_user_image"
+    private const val KEY_CLERK_AUTH_METHOD = "clerk_auth_method"
     private const val FILE_NAME = "inkmotion_monthly_telemetry_v1.json"
 
     private val lock = Any()
@@ -149,19 +159,44 @@ object InkMotionTelemetry {
         flushPendingCrashFromPrefs(context.applicationContext)
     }
 
-    fun updateClerkUser(userId: String?, email: String?) {
+    fun getInstallId(context: Context): String {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_INSTALL_ID, null) ?: UUID.randomUUID().toString().also {
+            prefs.edit().putString(KEY_INSTALL_ID, it).apply()
+        }
+    }
+
+    fun updateClerkUser(
+        userId: String?,
+        email: String?,
+        phoneNumber: String? = null,
+        fullName: String? = null,
+        username: String? = null,
+        imageUrl: String? = null,
+        authMethod: String? = null
+    ) {
         val ctx = appContext ?: return
         synchronized(lock) {
             ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
                 .putString(KEY_CLERK_UID, userId)
                 .putString(KEY_CLERK_EMAIL, email)
+                .putString(KEY_CLERK_PHONE, phoneNumber)
+                .putString(KEY_CLERK_NAME, fullName)
+                .putString(KEY_CLERK_USERNAME, username)
+                .putString(KEY_CLERK_IMAGE, imageUrl)
+                .putString(KEY_CLERK_AUTH_METHOD, authMethod)
                 .apply()
             val buckets = loadBucketsLocked(ctx).toMutableMap()
             val mKey = currentMonthKey()
             val cur = buckets[mKey] ?: newBucketLocked(ctx, mKey)
             buckets[mKey] = cur.copy(
                 clerkUserId = userId ?: cur.clerkUserId,
-                clerkUserEmail = email ?: cur.clerkUserEmail
+                clerkUserEmail = email ?: cur.clerkUserEmail,
+                clerkPhoneNumber = phoneNumber ?: cur.clerkPhoneNumber,
+                clerkFullName = fullName ?: cur.clerkFullName,
+                clerkUsername = username ?: cur.clerkUsername,
+                clerkImageUrl = imageUrl ?: cur.clerkImageUrl,
+                authMethod = authMethod ?: cur.authMethod
             )
             saveBucketsLocked(ctx, buckets)
         }
@@ -393,11 +428,21 @@ object InkMotionTelemetry {
         }
         val uid = prefs.getString(KEY_CLERK_UID, null)
         val email = prefs.getString(KEY_CLERK_EMAIL, null)
+        val phone = prefs.getString(KEY_CLERK_PHONE, null)
+        val name = prefs.getString(KEY_CLERK_NAME, null)
+        val username = prefs.getString(KEY_CLERK_USERNAME, null)
+        val img = prefs.getString(KEY_CLERK_IMAGE, null)
+        val authMethod = prefs.getString(KEY_CLERK_AUTH_METHOD, null)
         return MonthlyTelemetryBucket(
             monthKey = monthKey,
             installId = installId,
             clerkUserId = uid,
             clerkUserEmail = email,
+            clerkPhoneNumber = phone,
+            clerkFullName = name,
+            clerkUsername = username,
+            clerkImageUrl = img,
+            authMethod = authMethod,
             appVersionName = BuildConfig.VERSION_NAME,
             appVersionCode = BuildConfig.VERSION_CODE,
             deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}",

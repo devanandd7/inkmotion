@@ -184,9 +184,10 @@ fun ChatVideoCard(
             val txt = story.scenes[i].narration.trim()
             val pcm = if (txt.isEmpty()) null
             else tts.synthesizeToPcm(txt, voice, 1.0f, context.cacheDir)
+            val durUs = pcm?.durationUs?.coerceAtLeast(900_000L) ?: estimatedSceneDurationUs(story.scenes[i])
             scenePcms[i] = pcm
-            sceneDurationsUs[i] = pcm?.durationUs?.coerceAtLeast(900_000L)
-                ?: estimatedSceneDurationUs(story.scenes[i])
+            sceneDurationsUs[i] = durUs
+            built.updateSceneSegmentTimings(i, pcm?.segmentTimings ?: emptyList(), durUs)
             synthesizedIndices[i] = true
             totalDurationMs = (computeTotalDurationUs() / 1000L).coerceAtLeast(1000L)
         }
@@ -203,19 +204,42 @@ fun ChatVideoCard(
             isPlaying = true
         }
 
-        // Continue pre-synthesizing remaining scenes in background seamlessly
+        // Sliding-window pre-synthesis keeps memory low even for 30-min (60+ scene) videos
         if (initialSyncCount < story.scenes.size) {
             launch(Dispatchers.Default) {
-                for (i in initialSyncCount until story.scenes.size) {
-                    if (!isActive) break
-                    val txt = story.scenes[i].narration.trim()
-                    val pcm = if (txt.isEmpty()) null
-                    else tts.synthesizeToPcm(txt, voice, 1.0f, context.cacheDir)
-                    scenePcms[i] = pcm
-                    sceneDurationsUs[i] = pcm?.durationUs?.coerceAtLeast(900_000L)
-                        ?: estimatedSceneDurationUs(story.scenes[i])
-                    synthesizedIndices[i] = true
-                    totalDurationMs = (computeTotalDurationUs() / 1000L).coerceAtLeast(1000L)
+                while (isActive) {
+                    val cur = activeSceneIdx.coerceIn(0, story.scenes.lastIndex)
+                    val winEnd = (cur + 5).coerceAtMost(story.scenes.lastIndex)
+
+                    // Evict old raw PCM buffers if cache grows large (lengths remain in sceneDurationsUs)
+                    if (scenePcms.size > 14) {
+                        val staleKeys = scenePcms.keys.filter { it < cur - 2 || it > cur + 8 }
+                        for (k in staleKeys) {
+                            scenePcms.remove(k)
+                            synthesizedIndices.remove(k)
+                        }
+                    }
+
+                    var synthesizedOne = false
+                    for (i in cur..winEnd) {
+                        if (!isActive) break
+                        if (synthesizedIndices[i] != true) {
+                            val txt = story.scenes[i].narration.trim()
+                            val pcm = if (txt.isEmpty()) null
+                            else tts.synthesizeToPcm(txt, voice, 1.0f, context.cacheDir)
+                            val durUs = pcm?.durationUs?.coerceAtLeast(900_000L) ?: estimatedSceneDurationUs(story.scenes[i])
+                            scenePcms[i] = pcm
+                            sceneDurationsUs[i] = durUs
+                            built.updateSceneSegmentTimings(i, pcm?.segmentTimings ?: emptyList(), durUs)
+                            synthesizedIndices[i] = true
+                            totalDurationMs = (computeTotalDurationUs() / 1000L).coerceAtLeast(1000L)
+                            synthesizedOne = true
+                            break
+                        }
+                    }
+                    if (!synthesizedOne) {
+                        delay(120L)
+                    }
                 }
             }
         }
@@ -297,8 +321,8 @@ fun ChatVideoCard(
 
                 val visualDrawUs = kotlin.math.min(
                     currentDrawUs,
-                    kotlin.math.max(2_200_000L, (currentDrawUs * 0.58f).toLong())
-                ).coerceAtMost(5_200_000L)
+                    kotlin.math.max(2_200_000L, (currentDrawUs * 0.90f).toLong())
+                )
                 val drawProgress = (sceneLocalUs.toFloat() / visualDrawUs.toFloat()).coerceIn(0f, 1f)
                 anim.renderScene(idx, drawProgress, bitmap)
                 currentPosMs = (computeCurrentGlobalUs(idx, sceneLocalUs) / 1000L).coerceIn(0L, totalDurationMs)
@@ -353,8 +377,8 @@ fun ChatVideoCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(16f / 9.5f)
-            .clip(RoundedCornerShape(20.dp))
+            .aspectRatio(16f / 9f)
+            .clip(RoundedCornerShape(18.dp))
             .background(Color(0xFFFCFCF9))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -367,7 +391,7 @@ fun ChatVideoCard(
         Image(
             bitmap = bitmap.asImageBitmap(),
             contentDescription = story.title,
-            contentScale = ContentScale.Crop,
+            contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize()
         )
         Box(modifier = Modifier.size(if (frameTick >= 0) 0.dp else 0.dp))

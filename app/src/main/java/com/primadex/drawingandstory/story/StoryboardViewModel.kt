@@ -10,6 +10,9 @@ import com.primadex.drawingandstory.export.PiperVoice
 import com.primadex.drawingandstory.export.TtsLanguage
 import com.primadex.drawingandstory.telemetry.InkMotionTelemetry
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,8 +60,94 @@ enum class DurationPreset(
     S60(60, "1m", 6, 7, 160),
     S90(90, "1.5m", 7, 9, 235),
     S120(120, "2m", 9, 11, 315),
-    S180(180, "3m", 11, 13, 450)
+    S180(180, "3m", 11, 15, 435),
+    S240(240, "4m", 14, 18, 580),
+    S300(300, "5m", 16, 22, 725),
+    S600(600, "10m", 24, 32, 1450),
+    S900(900, "15m", 32, 44, 2175),
+    S1800(1800, "30m", 60, 76, 4350),
+    CUSTOM(300, "Custom", 11, 76, 725)
 }
+
+data class DurationTargetSpec(
+    val seconds: Int,
+    val label: String,
+    val targetWords: Int,
+    val chaptersCount: Int,
+    val scenesPerChapter: Int,
+    val wordsPerScene: Int,
+    val format: String
+)
+
+fun targetSpecFor(
+    modelId: String,
+    preset: DurationPreset,
+    customMinutes: Int = 5
+): DurationTargetSpec {
+    if (modelId == "gemma4-e2b-local") {
+        return DurationTargetSpec(
+            seconds = 60,
+            label = "1m",
+            targetWords = 150,
+            chaptersCount = 3,
+            scenesPerChapter = 4,
+            wordsPerScene = 25,
+            format = "short"
+        )
+    }
+    val mins = if (preset == DurationPreset.CUSTOM) {
+        customMinutes.coerceIn(3, 30)
+    } else {
+        (preset.seconds / 60).coerceIn(3, 30)
+    }
+    val chaptersCount = when {
+        mins <= 3 -> 3
+        mins <= 5 -> 4
+        mins <= 10 -> 6
+        mins <= 15 -> 8
+        mins <= 22 -> 10
+        else -> 12
+    }
+    val scenesPerChapter = when {
+        mins <= 15 -> 4
+        else -> 5
+    }
+    val totalWords = mins * 145
+    val totalChapterScenes = (chaptersCount * scenesPerChapter).coerceAtLeast(1)
+    val wordsPerScene = (totalWords / totalChapterScenes).coerceIn(35, 95)
+    return DurationTargetSpec(
+        seconds = mins * 60,
+        label = if (preset == DurationPreset.CUSTOM) "Custom ${mins}m" else "${mins}m",
+        targetWords = totalWords,
+        chaptersCount = chaptersCount,
+        scenesPerChapter = scenesPerChapter,
+        wordsPerScene = wordsPerScene,
+        format = if (mins >= 6) "long" else "standard"
+    )
+}
+
+fun allowedDurationsForModel(modelId: String): List<DurationPreset> =
+    if (modelId == "gemma4-e2b-local") {
+        listOf(DurationPreset.S60)
+    } else {
+        listOf(
+            DurationPreset.S180,
+            DurationPreset.S300,
+            DurationPreset.S600,
+            DurationPreset.S900,
+            DurationPreset.S1800,
+            DurationPreset.CUSTOM
+        )
+    }
+
+fun coerceDurationForModel(modelId: String, requested: DurationPreset): DurationPreset =
+    if (modelId == "gemma4-e2b-local") {
+        DurationPreset.S60
+    } else if (requested == DurationPreset.CUSTOM || requested.seconds in 180..1800) {
+        requested
+    } else {
+        DurationPreset.S180
+    }
 
 enum class DemoPreset(val title: String, val subtitle: String) {
     HISTORICAL_3M("History 3m: Lincoln", "3-min Historical Demo (Portraits, Maps & Timeline)"),
@@ -90,7 +179,8 @@ data class StoryboardState(
     val error: String? = null,
     val selectedModel: String = AI_MODELS.first().id,
     val selectedVoice: PiperVoice = PiperVoice.EN_FEMALE,
-    val selectedDuration: DurationPreset = DurationPreset.S60,
+    val selectedDuration: DurationPreset = DurationPreset.S180,
+    val customDurationMinutes: Int = 5,
     val inputMode: InputMode = InputMode.AUTO,
     val speedMultiplier: Float = 1f,
     val autoPlayMuted: Boolean = true,
@@ -142,7 +232,8 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
             currentStory = latest?.entries?.lastOrNull { it.story != null }?.story,
             selectedModel = defaultModel,
             selectedVoice = settings.selectedVoice,
-            selectedDuration = settings.selectedDuration,
+            selectedDuration = coerceDurationForModel(defaultModel, settings.selectedDuration),
+            customDurationMinutes = settings.customDurationMinutes.coerceIn(3, 30),
             inputMode = settings.inputMode,
             speedMultiplier = settings.speedMultiplier,
             autoPlayMuted = settings.autoPlayMuted,
@@ -158,6 +249,7 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                 selectedModelId = s.selectedModel,
                 selectedVoice = s.selectedVoice,
                 selectedDuration = s.selectedDuration,
+                customDurationMinutes = s.customDurationMinutes,
                 inputMode = s.inputMode,
                 speedMultiplier = s.speedMultiplier,
                 autoPlayMuted = s.autoPlayMuted
@@ -205,8 +297,9 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
 
     fun selectModel(modelId: String) {
         val resolved = if (AI_MODELS.any { it.id == modelId }) modelId else "deepseek-flash"
-        _state.update { it.copy(selectedModel = resolved, error = null) }
-        InkMotionTelemetry.trackActivity("model_changed", "model=$resolved")
+        val adjustedDuration = coerceDurationForModel(resolved, _state.value.selectedDuration)
+        _state.update { it.copy(selectedModel = resolved, selectedDuration = adjustedDuration, error = null) }
+        InkMotionTelemetry.trackActivity("model_changed", "model=$resolved, duration=${adjustedDuration.label}")
         persistSettings()
     }
 
@@ -237,7 +330,22 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun selectDuration(preset: DurationPreset) {
-        _state.update { it.copy(selectedDuration = preset, error = null) }
+        val clamped = coerceDurationForModel(_state.value.selectedModel, preset)
+        _state.update { it.copy(selectedDuration = clamped, error = null) }
+        InkMotionTelemetry.trackActivity("duration_changed", "duration=${clamped.label}")
+        persistSettings()
+    }
+
+    fun setCustomDurationMinutes(minutes: Int) {
+        val clampedMins = minutes.coerceIn(3, 30)
+        _state.update {
+            it.copy(
+                selectedDuration = DurationPreset.CUSTOM,
+                customDurationMinutes = clampedMins,
+                error = null
+            )
+        }
+        InkMotionTelemetry.trackActivity("custom_duration_changed", "minutes=$clampedMins")
         persistSettings()
     }
 
@@ -736,6 +844,41 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    private suspend fun invokeModelText(
+        modelOpt: AiModelOption,
+        systemPrompt: String,
+        userPrompt: String,
+        temperature: Double = 0.5,
+        maxTokens: Int = 4500
+    ): String {
+        return if (modelOpt.id == "gemma4-e2b-local") {
+            localLlm.generateText(systemPrompt, userPrompt, temperature = temperature)
+        } else {
+            val key = BuildConfig.DEEPSEEK_API_KEY
+            if (key.isBlank()) {
+                throw IllegalStateException("DEEPSEEK_API_KEY missing in .env file. Rebuild after adding it.")
+            }
+            val request = AiRequest(
+                model = modelOpt.id,
+                messages = listOf(
+                    Message("system", systemPrompt),
+                    Message("user", userPrompt)
+                ),
+                temperature = temperature,
+                maxTokens = maxTokens,
+                reasoningEffort = null
+            )
+            val response = withContext(Dispatchers.IO) {
+                deepSeekService.generateStory("Bearer $key", request)
+            }
+            val content = response.choices.firstOrNull()?.message?.content?.trim().orEmpty()
+            if (content.isBlank()) {
+                android.util.Log.w("StoryboardVM", "DeepSeek returned empty content for model=${modelOpt.id}")
+            }
+            content
+        }
+    }
+
     private fun launchVideoGeneration(
         combinedInput: String,
         displayUserText: String,
@@ -747,49 +890,223 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             val startedMs = System.currentTimeMillis()
             try {
-                val systemPrompt = buildSystemPrompt(voice.language, duration)
-                val userPrompt = buildString {
-                    append("Topic or Script Input:\n")
-                    append(combinedInput)
-                    append("\n\nRequirements:\n")
-                    append("- Target spoken duration: ${duration.seconds} seconds (strictly between 30s and 180s).\n")
-                    append("- Create ${duration.minScenes} to ${duration.maxScenes} structured scenes.\n")
-                    append("- Total narration words across all scenes: ~${duration.targetWords} words.\n")
-                    append("- Use smart domain visuals (portrait, map, bioicon, molecule, formula, timeline, icon) wherever appropriate.\n")
-                    append("- Output valid JSON only.")
-                }
-
                 val isLocal = modelOpt.id == "gemma4-e2b-local"
-                val raw = if (isLocal) {
-                    _state.update { it.copy(loadingStatus = "Running Gemma 4 E2B locally (offline)...") }
-                    localLlm.generateText(systemPrompt, userPrompt, temperature = 0.5)
-                } else {
-                    val key = BuildConfig.DEEPSEEK_API_KEY
-                    if (key.isBlank()) {
-                        throw IllegalStateException("DEEPSEEK_API_KEY missing in .env file. Rebuild after adding it.")
-                    }
-                    val request = AiRequest(
-                        model = modelOpt.id,
-                        messages = listOf(
-                            Message("system", systemPrompt),
-                            Message("user", userPrompt)
-                        ),
-                        temperature = 0.5,
-                        maxTokens = 10000,
-                        reasoningEffort = "low"
-                    )
-                    val response = withContext(Dispatchers.IO) {
-                        deepSeekService.generateStory("Bearer $key", request)
-                    }
-                    response.choices.firstOrNull()?.message?.content?.trim().orEmpty()
+                val effectiveDuration = coerceDurationForModel(modelOpt.id, duration)
+                val targetSpec = targetSpecFor(modelOpt.id, effectiveDuration, _state.value.customDurationMinutes)
+
+                // Stage 1: Rs 0 Fact Grounding (Wikipedia REST API; skips for conceptual/motivational)
+                _state.update { it.copy(loadingStatus = "Stage 1/3: Grounding facts...") }
+                val grounded = withContext(Dispatchers.IO) {
+                    FactGrounder.groundTopic(displayUserText)
                 }
-                if (raw.isEmpty()) throw IllegalStateException("AI returned an empty response.")
 
-                _state.update { it.copy(loadingStatus = "Resolving SVGs, maps & formulas...") }
+                val parsed: Story = if (isLocal) {
+                    // Local Gemma 4 E2B LiteRT-LM Skill: new conversation per call, temp 0.4, validate & retry once with error
+                    _state.update { it.copy(loadingStatus = "Stage 2/3: Planning 3-chapter outline (Gemma 4 E2B)...") }
+                    val (oSys1, oUser1) = StorytellingPipeline.buildLocalGemmaOutlinePrompts(
+                        topicOrScript = combinedInput,
+                        language = voice.language,
+                        grounded = grounded
+                    )
+                    val oRaw1 = runCatching {
+                        invokeModelText(modelOpt, oSys1, oUser1, temperature = 0.4, maxTokens = 1024)
+                    }.getOrDefault("")
+                    var (outline, oErr) = StorytellingPipeline.parseAndValidateLocalOutline(oRaw1)
+                    if (outline == null && oErr != null) {
+                        _state.update { it.copy(loadingStatus = "Stage 2/3: Refining outline JSON (Gemma 4 E2B)...") }
+                        val (oSys2, oUser2) = StorytellingPipeline.buildLocalGemmaOutlinePrompts(
+                            topicOrScript = combinedInput,
+                            language = voice.language,
+                            grounded = grounded,
+                            validationError = oErr
+                        )
+                        val oRaw2 = runCatching {
+                            invokeModelText(modelOpt, oSys2, oUser2, temperature = 0.35, maxTokens = 1024)
+                        }.getOrDefault("")
+                        outline = StorytellingPipeline.parseAndValidateLocalOutline(oRaw2).first
+                    }
+                    val finalOutline = outline ?: StorytellingPipeline.fallbackLocalOutline(displayUserText, voice.language)
 
-                val parsed = withContext(Dispatchers.Default) {
-                    parseAndStructureStory(raw, displayUserText, voice.language, duration)
-                } ?: throw IllegalStateException("Could not parse AI storyboard JSON.")
+                    // Chunk grounded facts so each chapter gets only its own relevant facts slice
+                    val factSlices = if (grounded.facts.isNotEmpty()) {
+                        val perCh = maxOf(1, (grounded.facts.size + 2) / 3)
+                        grounded.facts.chunked(perCh)
+                    } else emptyList()
+
+                    val chapterScenesList = finalOutline.chapters.mapIndexed { chIdx, chTitle ->
+                        val chFacts = factSlices.getOrElse(chIdx) { grounded.facts.take(2) }
+                        _state.update {
+                            it.copy(loadingStatus = "Stage 3/3: Directing chapter ${chIdx + 1}/3 (Gemma 4 E2B)...")
+                        }
+                        val (cSys1, cUser1) = StorytellingPipeline.buildLocalGemmaChapterPrompts(
+                            title = finalOutline.title,
+                            chapterIndex = chIdx,
+                            chapterTitle = chTitle,
+                            language = voice.language,
+                            chapterFacts = chFacts
+                        )
+                        val cRaw1 = runCatching {
+                            invokeModelText(modelOpt, cSys1, cUser1, temperature = 0.4, maxTokens = 2048)
+                        }.getOrDefault("")
+                        var (chScenes, cErr) = StorytellingPipeline.parseAndValidateLocalChapter(cRaw1)
+                        if (chScenes == null && cErr != null) {
+                            _state.update {
+                                it.copy(loadingStatus = "Stage 3/3: Retrying chapter ${chIdx + 1}/3 JSON...")
+                            }
+                            val (cSys2, cUser2) = StorytellingPipeline.buildLocalGemmaChapterPrompts(
+                                title = finalOutline.title,
+                                chapterIndex = chIdx,
+                                chapterTitle = chTitle,
+                                language = voice.language,
+                                chapterFacts = chFacts,
+                                validationError = cErr
+                            )
+                            val cRaw2 = runCatching {
+                                invokeModelText(modelOpt, cSys2, cUser2, temperature = 0.35, maxTokens = 2048)
+                            }.getOrDefault("")
+                            chScenes = StorytellingPipeline.parseAndValidateLocalChapter(cRaw2).first
+                        }
+                        chScenes ?: StorytellingPipeline.fallbackLocalChapter(chTitle, voice.language)
+                    }
+
+                    _state.update { it.copy(loadingStatus = "Assembling roadmap, cues & fluent-emoji visuals...") }
+                    withContext(Dispatchers.Default) {
+                        StorytellingPipeline.compileLocalGemmaStory(
+                            outline = finalOutline,
+                            chaptersScenes = chapterScenesList,
+                            grounded = grounded,
+                            language = voice.language
+                        )
+                    }
+                } else {
+                    // DeepSeek Full Multi-Stage Storytelling Skill (`whiteboard-video-storytelling`) scaled up to 30m
+                    _state.update {
+                        it.copy(loadingStatus = "Stage 2/3: Planning ${targetSpec.chaptersCount}-chapter outline (${targetSpec.label})...")
+                    }
+                    val (outlineSys, outlineUser) = StorytellingPipeline.buildOutlinePrompts(
+                        topicOrScript = combinedInput,
+                        language = voice.language,
+                        target = targetSpec,
+                        grounded = grounded
+                    )
+                    var outlineRaw = runCatching {
+                        invokeModelText(modelOpt, outlineSys, outlineUser, temperature = 0.45, maxTokens = 4096)
+                    }.onFailure { err ->
+                        android.util.Log.e("StoryboardVM", "DeepSeek outline pass 1 failed", err)
+                        InkMotionTelemetry.trackError("DeepSeekOutline", err.message ?: "outline pass 1 error", err)
+                    }.getOrDefault("")
+                    var blueprint = StorytellingPipeline.parseOutline(outlineRaw, displayUserText, targetSpec, voice.language)
+                    if (blueprint == null) {
+                        _state.update {
+                            it.copy(loadingStatus = "Stage 2/3: Retrying outline JSON (${modelOpt.name})...")
+                        }
+                        outlineRaw = runCatching {
+                            invokeModelText(
+                                modelOpt,
+                                outlineSys,
+                                "$outlineUser\n\nIMPORTANT: Return ONLY valid raw JSON matching the exact schema.",
+                                temperature = 0.3,
+                                maxTokens = 4096
+                            )
+                        }.onFailure { err ->
+                            android.util.Log.e("StoryboardVM", "DeepSeek outline pass 2 failed", err)
+                        }.getOrDefault("")
+                        blueprint = StorytellingPipeline.parseOutline(outlineRaw, displayUserText, targetSpec, voice.language)
+                    }
+
+                    if (blueprint != null) {
+                        val wordsPerChapter = (targetSpec.targetWords / blueprint.chapters.size.coerceAtLeast(1)).coerceIn(90, 520)
+                        val minWordsAccept = (wordsPerChapter * 0.62).toInt()
+                        val chapterJsons = MutableList(blueprint.chapters.size) { "" }
+
+                        // Generate in waves of 4 parallel calls so 3m..30m (3..12 chapters) runs quickly without throttling
+                        val waves = blueprint.chapters.chunked(4)
+                        waves.forEachIndexed { waveIdx, waveChapters ->
+                            val firstNum = waveIdx * 4 + 1
+                            val lastNum = firstNum + waveChapters.size - 1
+                            _state.update {
+                                it.copy(
+                                    loadingStatus = "Stage 3/3: Directing chapters $firstNum-$lastNum/${blueprint.chapters.size} (${targetSpec.label})..."
+                                )
+                            }
+                            coroutineScope {
+                                waveChapters.map { ch ->
+                                    async {
+                                        val (chSys, chUser) = StorytellingPipeline.buildChapterExpansionPrompts(
+                                            blueprint, ch, combinedInput, voice.language, targetSpec, grounded
+                                        )
+                                        var rawCh = runCatching {
+                                            invokeModelText(modelOpt, chSys, chUser, temperature = 0.5, maxTokens = 8192)
+                                        }.onFailure { err ->
+                                            android.util.Log.e("StoryboardVM", "Chapter ${ch.index + 1} failed", err)
+                                            InkMotionTelemetry.trackError("DeepSeekChapter", "ch=${ch.index + 1}: ${err.message}", err)
+                                        }.getOrDefault("")
+
+                                        var parsedCh = StorytellingPipeline.parseChapterSceneObjectsOrNull(
+                                            raw = rawCh,
+                                            chapter = ch,
+                                            grounded = grounded
+                                        )
+                                        val actualWords = parsedCh?.sumOf { StorytellingPipeline.countWords(it.narration) } ?: 0
+                                        if (parsedCh == null || actualWords < minWordsAccept) {
+                                            val gapHint = if (parsedCh == null) {
+                                                "Previous response failed JSON parsing. Return strict JSON object with 'scenes' array of ${targetSpec.scenesPerChapter} full scenes."
+                                            } else {
+                                                "Previous narration only had $actualWords words across ${parsedCh.size} scenes, which is too short. Write ALL ${targetSpec.scenesPerChapter} rich detailed scenes totaling ~$wordsPerChapter spoken words (~${targetSpec.wordsPerScene} words per scene)!"
+                                            }
+                                            val (retrySys, retryUser) = StorytellingPipeline.buildChapterExpansionPrompts(
+                                                blueprint, ch, combinedInput, voice.language, targetSpec, grounded, continuationHint = gapHint
+                                            )
+                                            val retryRaw = runCatching {
+                                                invokeModelText(modelOpt, retrySys, retryUser, temperature = 0.45, maxTokens = 8192)
+                                            }.getOrDefault("")
+                                            val retryParsed = StorytellingPipeline.parseChapterSceneObjectsOrNull(
+                                                raw = retryRaw,
+                                                chapter = ch,
+                                                grounded = grounded
+                                            )
+                                            val retryWords = retryParsed?.sumOf { StorytellingPipeline.countWords(it.narration) } ?: 0
+                                            if (retryParsed != null && retryWords > actualWords) {
+                                                rawCh = retryRaw
+                                            }
+                                        }
+                                        chapterJsons[ch.index] = rawCh
+                                    }
+                                }.awaitAll()
+                            }
+                        }
+
+                        _state.update { it.copy(loadingStatus = "Assembling ${blueprint.chapters.size}-chapter storyboard & visuals...") }
+                        withContext(Dispatchers.Default) {
+                            StorytellingPipeline.compileMultiStageStory(
+                                blueprint = blueprint,
+                                chapterJsons = chapterJsons,
+                                grounded = grounded,
+                                language = voice.language,
+                                duration = effectiveDuration
+                            )
+                        }
+                    } else {
+                        // Fallback single-shot storyboard generation if outline blueprint failed
+                        _state.update { it.copy(loadingStatus = "Generating storyboard with ${modelOpt.name}...") }
+                        val systemPrompt = buildSystemPrompt(voice.language, effectiveDuration)
+                        val userPrompt = buildString {
+                            append("Topic or Script Input:\n")
+                            append(combinedInput)
+                            append("\n\nRequirements:\n")
+                            append("- Target spoken duration: ${targetSpec.seconds} seconds (~${targetSpec.targetWords} spoken words).\n")
+                            append("- Create ${effectiveDuration.minScenes} to ${effectiveDuration.maxScenes} structured scenes with multi-sentence narration.\n")
+                            append("- Use smart domain visuals (portrait, map, bioicon, molecule, formula, timeline, icon) wherever appropriate.\n")
+                            append("- Output valid JSON only.")
+                        }
+                        val raw = invokeModelText(modelOpt, systemPrompt, userPrompt, temperature = 0.5, maxTokens = 12000)
+                        if (raw.isEmpty()) throw IllegalStateException("AI returned an empty response.")
+                        _state.update { it.copy(loadingStatus = "Resolving SVGs, maps & formulas...") }
+                        withContext(Dispatchers.Default) {
+                            parseAndStructureStory(raw, displayUserText, voice.language, effectiveDuration)
+                        } ?: throw IllegalStateException("Could not parse AI storyboard JSON.")
+                    }
+                }
 
                 val resultEntry = ChatEntry(
                     isUser = false,

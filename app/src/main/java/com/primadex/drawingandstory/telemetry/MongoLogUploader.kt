@@ -1,5 +1,7 @@
 package com.primadex.drawingandstory.telemetry
 
+import android.content.Context
+import android.os.Build
 import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.JsonParser
@@ -63,6 +65,9 @@ object MongoLogUploader {
                 Document("installId", bucket.installId)
                     .append("clerkUserId", bucket.clerkUserId)
                     .append("clerkUserEmail", bucket.clerkUserEmail)
+                    .append("clerkPhoneNumber", bucket.clerkPhoneNumber)
+                    .append("clerkFullName", bucket.clerkFullName)
+                    .append("authMethod", bucket.authMethod)
             )
             .append(
                 "device",
@@ -110,19 +115,101 @@ object MongoLogUploader {
     fun buildUserProfileDocument(
         clerkUserId: String,
         email: String?,
+        phoneNumber: String? = null,
         fullName: String?,
+        username: String? = null,
+        imageUrl: String? = null,
+        authMethod: String? = null,
         installId: String,
-        deviceModel: String
+        deviceModel: String,
+        androidVersion: String = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+        appVersionName: String = BuildConfig.VERSION_NAME
     ): Document {
+        val now = System.currentTimeMillis()
         return Document("_id", clerkUserId)
             .append("schemaVersion", SCHEMA_VERSION)
             .append("clerkUserId", clerkUserId)
             .append("email", email)
+            .append("phoneNumber", phoneNumber)
             .append("fullName", fullName)
+            .append("username", username)
+            .append("imageUrl", imageUrl)
+            .append("authMethod", authMethod)
             .append("lastInstallId", installId)
             .append("deviceModel", deviceModel)
+            .append("androidVersion", androidVersion)
+            .append("appVersionName", appVersionName)
             .append("platform", "android")
-            .append("updatedAtMs", System.currentTimeMillis())
+            .append("lastLoginAtMs", now)
+            .append("updatedAtMs", now)
+    }
+
+    /**
+     * Immediately persists the signed-in Clerk user account into `inkmotion_analytics.user_profiles`.
+     * Called right after login and also retried via [MonthlyTelemetryWorker] if offline at login time.
+     */
+    fun upsertUserProfile(
+        context: Context,
+        clerkUserId: String,
+        email: String?,
+        phoneNumber: String?,
+        fullName: String?,
+        username: String?,
+        imageUrl: String?,
+        authMethod: String?
+    ): Boolean {
+        val rawUri = BuildConfig.MONGODB_CLUSTER_INKMOTION_LOG_URL.trim()
+        if (rawUri.isBlank() || clerkUserId.isBlank()) {
+            Log.w(TAG, "Skipping user profile sync: Mongo URL or clerkUserId missing")
+            return false
+        }
+        val resolvedUri = try {
+            resolveConnectionString(rawUri)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed expanding MongoDB SRV URI via DoH for user profile", t)
+            InkMotionTelemetry.trackError("MongoUserProfileSync", "DoH resolve failed: ${t.message}", t)
+            return false
+        }
+        var client: com.mongodb.client.MongoClient? = null
+        return try {
+            val connStr = ConnectionString(resolvedUri)
+            val settings = MongoClientSettings.builder()
+                .applyConnectionString(connStr)
+                .applyToClusterSettings { it.serverSelectionTimeout(12, TimeUnit.SECONDS) }
+                .applyToSocketSettings {
+                    it.connectTimeout(12, TimeUnit.SECONDS)
+                    it.readTimeout(15, TimeUnit.SECONDS)
+                }
+                .build()
+            client = MongoClients.create(settings)
+            val dbName = connStr.database?.takeIf { it.isNotBlank() } ?: DATABASE_NAME
+            val db = client.getDatabase(dbName)
+            val profileDoc = buildUserProfileDocument(
+                clerkUserId = clerkUserId,
+                email = email,
+                phoneNumber = phoneNumber,
+                fullName = fullName,
+                username = username,
+                imageUrl = imageUrl,
+                authMethod = authMethod,
+                installId = InkMotionTelemetry.getInstallId(context),
+                deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}"
+            )
+            db.getCollection(COLLECTION_USER_PROFILES).replaceOne(
+                Document("_id", clerkUserId),
+                profileDoc,
+                ReplaceOptions().upsert(true)
+            )
+            InkMotionTelemetry.trackActivity("user_profile_db_synced", "uid=$clerkUserId, method=${authMethod ?: "clerk"}")
+            Log.i(TAG, "Synced user account record to MongoDB user_profiles: $clerkUserId")
+            true
+        } catch (t: Throwable) {
+            Log.e(TAG, "MongoDB user profile sync failed", t)
+            InkMotionTelemetry.trackError("MongoUserProfileSync", t.message ?: "profile upsert failed", t)
+            false
+        } finally {
+            runCatching { client?.close() }
+        }
     }
 
     fun resolveConnectionString(rawUri: String): String {
@@ -172,9 +259,15 @@ object MongoLogUploader {
                 val profileDoc = buildUserProfileDocument(
                     clerkUserId = bucket.clerkUserId,
                     email = bucket.clerkUserEmail,
-                    fullName = null,
+                    phoneNumber = bucket.clerkPhoneNumber,
+                    fullName = bucket.clerkFullName,
+                    username = bucket.clerkUsername,
+                    imageUrl = bucket.clerkImageUrl,
+                    authMethod = bucket.authMethod,
                     installId = bucket.installId,
-                    deviceModel = bucket.deviceModel
+                    deviceModel = bucket.deviceModel,
+                    androidVersion = bucket.androidVersion,
+                    appVersionName = bucket.appVersionName
                 )
                 db.getCollection(COLLECTION_USER_PROFILES).replaceOne(
                     Document("_id", bucket.clerkUserId),

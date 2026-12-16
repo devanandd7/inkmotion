@@ -274,9 +274,9 @@ class TtsManager(context: Context) {
     }
 
     /**
-     * Splits text into optimal sentence/clause chunks so Piper synthesizes quickly.
+     * Splits text into natural sentence & clause segments so Piper measures exact per-beat timings.
      */
-    fun chunkText(rawText: String, maxChunkChars: Int = 115): List<String> {
+    fun chunkText(rawText: String, maxChunkChars: Int = 68): List<String> {
         val cleaned = rawText.replace(Regex("\\s+"), " ").trim()
         if (cleaned.isEmpty()) return emptyList()
 
@@ -428,6 +428,7 @@ class TtsManager(context: Context) {
 
         var detectedSampleRate = 22050
         val out = ByteArrayOutputStream()
+        val timings = mutableListOf<TtsSegmentTiming>()
         var piperFailed = false
 
         for ((idx, chunk) in chunks.withIndex()) {
@@ -446,7 +447,10 @@ class TtsManager(context: Context) {
             detectedSampleRate = sr
             val pcm = floatsToPcm16(samples)
             if (pcm.isNotEmpty()) {
+                val startUs = (out.size().toLong() * 1_000_000L) / (sr * 2L)
                 out.write(pcm)
+                val endUs = (out.size().toLong() * 1_000_000L) / (sr * 2L)
+                timings.add(TtsSegmentTiming(text = chunk, startUs = startUs, endUs = endUs))
                 if (idx < chunks.lastIndex) {
                     val gapBytes = ByteArray(((sr * 0.09f).toInt()) * 2)
                     out.write(gapBytes)
@@ -457,7 +461,13 @@ class TtsManager(context: Context) {
         if (!piperFailed) {
             val all = out.toByteArray()
             if (all.isNotEmpty()) {
-                val result = PcmData(sampleRate = detectedSampleRate, channels = 1, bytesPerSample = 2, data = all)
+                val result = PcmData(
+                    sampleRate = detectedSampleRate,
+                    channels = 1,
+                    bytesPerSample = 2,
+                    data = all,
+                    segmentTimings = timings
+                )
                 PiperAudioCache.put(voice, clean, speed, result)
                 return@withContext result
             }

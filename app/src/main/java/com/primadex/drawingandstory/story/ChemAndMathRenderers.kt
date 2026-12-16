@@ -275,10 +275,17 @@ object ChemAndMathRenderers {
      * into a crisp horizontal whiteboard timeline drawn stroke-by-stroke.
      */
     fun buildTimelineStrokes(spec: String, targetBox: RectF, accentColor: Int): List<InkStroke> {
-        val entries = spec.split('|')
+        val rawEntries = if (spec.contains(';')) spec.split(';') else spec.split('|')
+        val entries = rawEntries
             .mapNotNull { part ->
-                val idx = part.indexOf(':')
-                if (idx > 0) part.substring(0, idx).trim() to part.substring(idx + 1).trim()
+                val colonIdx = part.indexOf(':')
+                val pipeIdx = part.indexOf('|')
+                val sepIdx = when {
+                    colonIdx > 0 && (pipeIdx < 0 || colonIdx < pipeIdx) -> colonIdx
+                    pipeIdx > 0 -> pipeIdx
+                    else -> -1
+                }
+                if (sepIdx > 0) part.substring(0, sepIdx).trim() to part.substring(sepIdx + 1).trim()
                 else part.trim().takeIf { it.isNotEmpty() }?.let { "" to it }
             }
             .take(5)
@@ -302,7 +309,7 @@ object ChemAndMathRenderers {
             val frac = if (entries.size == 1) 0.5f else idx.toFloat() / (entries.size - 1)
             val cx = leftX + (rightX - leftX) * frac
             val up = idx % 2 == 0
-            val stemEndY = if (up) axisY - targetBox.height() * 0.22f else axisY + targetBox.height() * 0.22f
+            val stemEndY = if (up) axisY - targetBox.height() * 0.16f else axisY + targetBox.height() * 0.16f
 
             // Node circle + vertical stem
             val r = sw * 2.2f
@@ -313,31 +320,34 @@ object ChemAndMathRenderers {
             out.add(InkStroke(circlePts, accentColor, sw))
             out.add(InkStroke(listOf(PointF(cx, axisY), PointF(cx, stemEndY)), accentColor, sw * 0.85f))
 
-            fun drawSmallText(txt: String, yCenter: Float, col: Int, scale: Float) {
-                val clean = txt.uppercase().take(16)
-                val h = chH * scale
-                val w = chW * scale
-                val g = gap * scale
-                val totalW = clean.length * w + max(0, clean.length - 1) * g
-                val sx = (cx - totalW / 2f).coerceIn(targetBox.left + 4f, targetBox.right - totalW - 4f)
-                val sy = yCenter - h / 2f
-                clean.forEachIndexed { ci, ch ->
-                    val glyph = StrokeFont.glyphs[ch] ?: return@forEachIndexed
-                    val x0 = sx + ci * (w + g)
-                    for (st in glyph) {
-                        val pts = st.map { (gx, gy) -> PointF(x0 + gx * w, sy + gy * h) }
-                        if (pts.size >= 2) out.add(InkStroke(pts, col, max(1.6f, h * 0.14f)))
-                    }
+            // Render year + label via Hindi/English-safe TextRevealSpec strictly outside the stem
+            val boxW = max(130f, (rightX - leftX) / entries.size.coerceAtLeast(1) * 0.92f)
+            val boxLeft = (cx - boxW / 2f).coerceIn(targetBox.left + 2f, (targetBox.right - boxW - 2f).coerceAtLeast(targetBox.left + 2f))
+            val combinedText = listOf(year, label).filter { it.isNotBlank() }.joinToString("\n").take(36)
+            if (combinedText.isNotEmpty()) {
+                val lblBox = if (up) {
+                    RectF(boxLeft, max(targetBox.top, stemEndY - targetBox.height() * 0.28f), boxLeft + boxW, stemEndY - 6f)
+                } else {
+                    RectF(boxLeft, stemEndY + 6f, boxLeft + boxW, min(targetBox.bottom, stemEndY + targetBox.height() * 0.28f))
                 }
-            }
-
-            if (year.isNotEmpty()) {
-                val yYear = if (up) stemEndY - chH * 1.55f else stemEndY + chH * 0.85f
-                drawSmallText(year, yYear, accentColor, 1.0f)
-            }
-            if (label.isNotEmpty()) {
-                val yLbl = if (up) stemEndY - chH * 0.55f else stemEndY + chH * 1.85f
-                drawSmallText(label, yLbl, ink, 0.82f)
+                val ts = min(20f, targetBox.height() * 0.085f).coerceAtLeast(14f)
+                out.add(
+                    InkStroke(
+                        points = listOf(PointF(lblBox.left, lblBox.centerY()), PointF(lblBox.right, lblBox.centerY())),
+                        color = ink,
+                        width = 2f,
+                        textReveal = com.primadex.drawingandstory.export.TextRevealSpec(
+                            lines = combinedText.split('\n'),
+                            startX = lblBox.centerX(),
+                            startY = lblBox.centerY(),
+                            textSize = ts,
+                            lineHeight = ts * 1.2f,
+                            color = ink,
+                            alignCenter = true,
+                            bounds = lblBox
+                        )
+                    )
+                )
             }
         }
         return out

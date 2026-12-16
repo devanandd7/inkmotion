@@ -5,11 +5,18 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
 
+data class TtsSegmentTiming(
+    val text: String,
+    val startUs: Long,
+    val endUs: Long
+)
+
 data class PcmData(
     val sampleRate: Int,
     val channels: Int,
     val bytesPerSample: Int,
-    val data: ByteArray
+    val data: ByteArray,
+    val segmentTimings: List<TtsSegmentTiming> = emptyList()
 ) {
     val frameCount: Int get() = if (channels <= 0 || bytesPerSample <= 0) 0 else data.size / (channels * bytesPerSample)
     val durationUs: Long get() = if (sampleRate <= 0) 0L else frameCount * 1_000_000L / sampleRate

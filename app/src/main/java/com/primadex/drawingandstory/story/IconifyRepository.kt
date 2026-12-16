@@ -43,6 +43,7 @@ object IconifyRepository {
     )
 
     private val SYNONYMS = mapOf(
+        // Medical & Biology
         "heart" to listOf("anatomical-heart", "beating-heart", "red-heart"),
         "cardiac" to listOf("anatomical-heart", "beating-heart"),
         "blood" to listOf("drop-of-blood", "syringe"),
@@ -53,9 +54,89 @@ object IconifyRepository {
         "brain" to listOf("brain"),
         "mind" to listOf("brain", "light-bulb"),
         "neuron" to listOf("brain", "high-voltage"),
+        "dna" to listOf("dna"),
+        "cell" to listOf("microbe", "petri-dish"),
+        "health" to listOf("anatomical-heart", "stethoscope", "pill"),
+        "doctor" to listOf("stethoscope", "health-worker"),
+        "medicine" to listOf("pill", "stethoscope"),
+
+        // History, Law, Civics & Freedom Movements
+        "law" to listOf("balance-scale"),
+        "legal" to listOf("balance-scale"),
+        "lawyer" to listOf("balance-scale", "briefcase"),
+        "court" to listOf("balance-scale", "classical-building"),
+        "justice" to listOf("balance-scale"),
+        "rights" to listOf("balance-scale", "handshake"),
+        "equality" to listOf("balance-scale", "handshake"),
+        "freedom" to listOf("dove", "bird", "triangular-flag"),
+        "independence" to listOf("flag-india", "dove", "sparkles"),
+        "peace" to listOf("dove", "peace-symbol"),
+        "nonviolence" to listOf("dove", "handshake", "peace-symbol"),
+        "ahimsa" to listOf("dove", "handshake"),
+        "satyagraha" to listOf("handshake", "megaphone"),
+        "protest" to listOf("megaphone", "triangular-flag"),
+        "movement" to listOf("megaphone", "footprints"),
+        "march" to listOf("footprints", "triangular-flag"),
+        "dandi" to listOf("salt", "footprints"),
+        "salt" to listOf("salt", "salt-mill"),
+        "tax" to listOf("coin", "money-bag"),
+        "boycott" to listOf("cross-mark", "megaphone"),
+        "khadi" to listOf("wheel-of-dharma", "yarn"),
+        "charkha" to listOf("wheel-of-dharma", "gear"),
+        "spinning" to listOf("wheel-of-dharma", "gear"),
+        "wheel" to listOf("wheel-of-dharma", "wheel"),
+        "unity" to listOf("handshake"),
+        "cooperation" to listOf("handshake"),
+        "treaty" to listOf("scroll", "handshake"),
+        "constitution" to listOf("scroll", "balance-scale"),
+        "history" to listOf("scroll", "open-book", "classical-building"),
+        "heritage" to listOf("classical-building", "scroll"),
+        "empire" to listOf("crown", "classical-building"),
+        "king" to listOf("crown"),
+        "government" to listOf("classical-building", "authority-building"),
+        "parliament" to listOf("classical-building", "authority-building"),
+        "jail" to listOf("locked"),
+        "prison" to listOf("locked"),
+        "border" to listOf("compass", "world-map"),
+        "partition" to listOf("compass", "world-map"),
+        "india" to listOf("flag-india"),
+        "bharat" to listOf("flag-india"),
+        "gandhi" to listOf("peace-symbol", "dove"),
+        "war" to listOf("shield", "crossed-swords"),
+        "battle" to listOf("shield"),
+        "defense" to listOf("shield"),
+        "protect" to listOf("shield", "locked"),
+        "leader" to listOf("speaking-head", "bust-in-silhouette"),
+        "speech" to listOf("speaking-head", "microphone"),
+        "newspaper" to listOf("newspaper"),
+        "press" to listOf("newspaper"),
+
+        // Education, Thinking & Productivity
         "think" to listOf("thinking-face", "brain", "light-bulb"),
         "idea" to listOf("light-bulb"),
         "bulb" to listOf("light-bulb"),
+        "book" to listOf("open-book", "books"),
+        "read" to listOf("open-book"),
+        "notes" to listOf("memo", "open-book"),
+        "write" to listOf("memo", "pen"),
+        "learn" to listOf("open-book", "graduation-cap"),
+        "school" to listOf("school", "graduation-cap", "backpack"),
+        "education" to listOf("graduation-cap", "open-book"),
+        "student" to listOf("student", "man-student", "woman-student"),
+        "teacher" to listOf("teacher", "woman-teacher", "man-teacher"),
+        "goal" to listOf("direct-hit"),
+        "target" to listOf("direct-hit"),
+        "focus" to listOf("direct-hit", "compass"),
+        "habit" to listOf("repeat-button", "check-mark-button"),
+        "check" to listOf("check-mark-button", "check-mark"),
+        "success" to listOf("trophy", "check-mark-button"),
+        "award" to listOf("trophy", "sports-medal"),
+        "warning" to listOf("warning"),
+        "risk" to listOf("warning"),
+        "error" to listOf("cross-mark", "warning"),
+        "family" to listOf("family"),
+
+        // Science, Geography, Tech & Economics
         "sun" to listOf("sun", "sun-with-face"),
         "solar" to listOf("sun", "high-voltage", "battery"),
         "electricity" to listOf("high-voltage", "electric-plug", "battery"),
@@ -65,22 +146,20 @@ object IconifyRepository {
         "rain" to listOf("cloud-with-rain", "umbrella-with-rain-drops"),
         "cloud" to listOf("cloud", "sun-behind-cloud"),
         "ocean" to listOf("water-wave"),
-        "earth" to listOf("globe-showing-asia-australia", "globe-showing-americas", "globe"),
-        "world" to listOf("globe-showing-europe-africa", "globe-showing-americas"),
+        "earth" to listOf("globe-showing-asia-australia", "globe-showing-americas"),
+        "world" to listOf("globe-showing-europe-africa", "globe-showing-asia-australia"),
         "planet" to listOf("ringed-planet", "globe-showing-americas"),
         "space" to listOf("rocket", "milky-way", "ringed-planet"),
         "rocket" to listOf("rocket"),
         "airplane" to listOf("airplane", "airplane-departure"),
         "plane" to listOf("airplane"),
         "fly" to listOf("airplane", "bird"),
-        "bird" to listOf("bird"),
+        "bird" to listOf("bird", "dove"),
         "tree" to listOf("deciduous-tree", "evergreen-tree"),
         "plant" to listOf("seedling", "potted-plant", "herb"),
         "leaf" to listOf("leaf-fluttering-in-wind", "herb"),
         "photosynthesis" to listOf("herb", "sun", "seedling"),
         "flower" to listOf("blossom", "sunflower"),
-        "dna" to listOf("dna"),
-        "cell" to listOf("microbe", "petri-dish"),
         "science" to listOf("microscope", "alembic", "test-tube"),
         "lab" to listOf("microscope", "test-tube"),
         "microscope" to listOf("microscope"),
@@ -89,34 +168,40 @@ object IconifyRepository {
         "ai" to listOf("robot", "brain", "sparkles"),
         "robot" to listOf("robot"),
         "code" to listOf("laptop", "gear"),
-        "book" to listOf("open-book", "books"),
-        "learn" to listOf("open-book", "graduation-cap"),
-        "school" to listOf("school", "graduation-cap", "backpack"),
-        "student" to listOf("student", "man-student", "woman-student"),
-        "teacher" to listOf("teacher", "woman-teacher", "man-teacher"),
         "money" to listOf("money-bag", "coin", "dollar-banknote"),
+        "economy" to listOf("chart-increasing", "money-bag"),
         "chart" to listOf("chart-increasing", "bar-chart"),
         "growth" to listOf("chart-increasing", "seedling"),
         "time" to listOf("alarm-clock", "hourglass-done"),
         "clock" to listOf("alarm-clock", "mantelpiece-clock"),
+        "calendar" to listOf("calendar"),
         "fire" to listOf("fire"),
-        "shield" to listOf("shield"),
-        "protect" to listOf("shield", "locked"),
         "lock" to listOf("locked"),
+        "key" to listOf("key"),
         "arrow" to listOf("right-arrow"),
-        "check" to listOf("check-mark-button", "check-mark"),
         "star" to listOf("star", "glowing-star"),
         "music" to listOf("musical-notes", "headphone"),
         "art" to listOf("artist-palette"),
         "food" to listOf("apple", "fork-and-knife-with-plate"),
-        "health" to listOf("anatomical-heart", "stethoscope", "pill"),
-        "doctor" to listOf("stethoscope", "health-worker"),
         "car" to listOf("automobile"),
         "train" to listOf("locomotive", "high-speed-train"),
+        "ship" to listOf("ship"),
         "mountain" to listOf("mountain", "snow-capped-mountain"),
         "wind" to listOf("wind-face", "dashing-away"),
-        "moon" to listOf("crescent-moon", "full-moon")
+        "moon" to listOf("crescent-moon", "full-moon"),
+        "compass" to listOf("compass")
     )
+
+    private val SAFE_ALLOWLIST: Set<String> by lazy {
+        SYNONYMS.values.flatten().toSet()
+    }
+
+    fun licenseForPrefix(prefix: String): Triple<String, String, String> = when (prefix.lowercase()) {
+        "fluent-emoji-flat" -> Triple("Fluent Emoji Flat", "Microsoft Corporation (MIT)", "https://github.com/microsoft/fluentui-emoji")
+        "flat-color-icons" -> Triple("Flat Color Icons", "Icons8 (MIT)", "https://github.com/icons8/flat-color-icons")
+        "openmoji" -> Triple("OpenMoji", "OpenMoji Contributors (CC BY-SA 4.0)", "https://github.com/hfg-gmuend/openmoji")
+        else -> Triple("Iconify Vector", "Iconify Contributors (MIT / Apache 2.0)", "https://iconify.design")
+    }
 
     private fun ensureCatalog(context: Context): List<Pair<String, String>> {
         catalogEntries?.let { return it }
@@ -171,8 +256,40 @@ object IconifyRepository {
     }
 
     /**
-     * Resolves an icon query (either "prefix:name" or free-text keywords like "anatomical heart")
-     * from the offline Iconify multicolor bundles first, then falls back to online Iconify API.
+     * Pure Kotlin allowlist candidate resolver shared with unit tests.
+     * Never returns fuzzy substring matches (e.g. "law" never maps to "lawnmower").
+     */
+    internal fun resolveAllowlistedSlugCandidates(
+        query: String?,
+        fallbackLabel: String? = null
+    ): List<String> {
+        val out = LinkedHashSet<String>()
+        val raw = query?.trim().orEmpty()
+        if (raw.contains(':')) {
+            val parts = raw.split(':', limit = 2)
+            val name = parts[1].trim().lowercase()
+            if (name in SAFE_ALLOWLIST) out.add(name)
+        }
+        val tokens = listOfNotNull(query, fallbackLabel)
+            .joinToString(" ")
+            .lowercase()
+            .replace(Regex("[^a-z0-9\\s-]"), " ")
+            .split(Regex("\\s+"))
+            .map { it.trim('-') }
+            .filter { it.length >= 2 && it !in STOP_WORDS }
+
+        for (token in tokens) {
+            SYNONYMS[token]?.forEach { out.add(it) }
+        }
+        val slug = tokens.joinToString("-")
+        if (slug in SAFE_ALLOWLIST) out.add(slug)
+        return out.toList()
+    }
+
+    /**
+     * Resolves an icon ONLY from our curated, vetted allowlist (plus explicit verified `prefix:name` allowlist entries).
+     * Never guesses random fuzzy substrings (which caused wrong icons like "law" -> "lawnmower");
+     * returns null when no curated match exists so the renderer cleanly draws a styled text card instead.
      */
     fun resolveIcon(context: Context, query: String?, fallbackLabel: String? = null): IconifySvgData? {
         val raw = query?.trim().orEmpty()
@@ -180,76 +297,22 @@ object IconifyRepository {
             val parts = raw.split(':', limit = 2)
             val prefix = parts[0].trim().lowercase()
             val name = parts[1].trim().lowercase()
-            loadFromOfflineBucket(context, prefix, name)?.let { return it }
-            fetchOnlineById(context, prefix, name)?.let { return it }
-        }
-
-        val combined = listOfNotNull(query, fallbackLabel)
-            .joinToString(" ")
-            .lowercase()
-            .replace(Regex("[^a-z0-9\\s-]"), " ")
-        val tokens = combined.split(Regex("\\s+"))
-            .map { it.trim('-') }
-            .filter { it.length >= 2 && it !in STOP_WORDS }
-
-        val catalog = ensureCatalog(context)
-
-        // 1. Check curated synonym list first for high-accuracy whiteboard illustrations
-        for (token in tokens) {
-            val candidates = SYNONYMS[token] ?: continue
-            for (cand in candidates) {
-                for (pack in listOf("openmoji", "fluent-emoji-flat", "flat-color-icons")) {
-                    loadFromOfflineBucket(context, pack, cand)?.let { return it }
-                }
+            if (name in SAFE_ALLOWLIST) {
+                loadFromOfflineBucket(context, prefix, name)?.let { return it }
             }
         }
 
-        // 2. Exact name match in offline catalog
-        val slug = tokens.joinToString("-")
-        if (slug.isNotEmpty()) {
-            for (pack in listOf("openmoji", "fluent-emoji-flat", "flat-color-icons")) {
-                loadFromOfflineBucket(context, pack, slug)?.let { return it }
+        ensureCatalog(context)
+
+        val candidates = resolveAllowlistedSlugCandidates(query, fallbackLabel)
+        for (cand in candidates) {
+            for (pack in listOf("fluent-emoji-flat", "openmoji", "flat-color-icons")) {
+                loadFromOfflineBucket(context, pack, cand)?.let { return it }
             }
         }
 
-        // 3. Score all 8,167 offline icons by keyword overlap
-        if (tokens.isNotEmpty() && catalog.isNotEmpty()) {
-            var bestScore = 0
-            var bestPair: Pair<String, String>? = null
-            for ((pack, name) in catalog) {
-                // Skip regional flags unless user asked for country/flag
-                if (name.startsWith("flag-") && "flag" !in tokens) continue
-                val nameParts = name.split('-')
-                var score = 0
-                for (t in tokens) {
-                    if (t in nameParts) score += 10
-                    else if (name.contains(t)) score += 4
-                }
-                if (score > 0) {
-                    // Prefer openmoji (crisp outline + color) and shorter direct matches
-                    if (pack == "openmoji") score += 3
-                    else if (pack == "fluent-emoji-flat") score += 2
-                    score -= (nameParts.size - 1).coerceAtMost(4)
-                    if (score > bestScore) {
-                        bestScore = score
-                        bestPair = pack to name
-                    }
-                }
-            }
-            if (bestPair != null && bestScore >= 6) {
-                loadFromOfflineBucket(context, bestPair.first, bestPair.second)?.let { return it }
-            }
-        }
-
-        // 4. Online Iconify API fallback (with local file cache)
-        if (tokens.isNotEmpty()) {
-            val onlineQuery = tokens.take(3).joinToString(" ")
-            searchOnline(context, onlineQuery)?.let { return it }
-        }
-
-        // 5. Final reliable fallback from offline pack
-        return loadFromOfflineBucket(context, "openmoji", "light-bulb")
-            ?: loadFromOfflineBucket(context, "flat-color-icons", "idea")
+        // Do NOT guess fuzzy/random icons: return null so renderer renders a clean styled text card
+        return null
     }
 
     private fun fetchOnlineById(context: Context, prefix: String, name: String): IconifySvgData? {

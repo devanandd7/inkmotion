@@ -2,28 +2,56 @@ package com.primadex.drawingandstory.export
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import com.primadex.drawingandstory.R
+import com.primadex.drawingandstory.story.CameraDirective
 import com.primadex.drawingandstory.story.IconifyRepository
 import com.primadex.drawingandstory.story.IconifySvgParser
+import com.primadex.drawingandstory.story.MotionBeat
 import com.primadex.drawingandstory.story.Scene
 import com.primadex.drawingandstory.story.Story
 import com.primadex.drawingandstory.story.StoryItem
 import com.primadex.drawingandstory.story.StrokeFont
 import com.primadex.drawingandstory.story.SvgFillLayer
+import java.text.NumberFormat
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
+
+data class NumberCounterSpec(
+    val startValue: Double = 0.0,
+    val endValue: Double,
+    val prefix: String = "",
+    val suffix: String = "",
+    val label: String = "",
+    val color: Int,
+    val textSize: Float,
+    val bounds: RectF
+)
+
+data class TocBoardSpec(
+    val items: List<String>,
+    val doneCount: Int,
+    val activeIdx: Int,
+    val accentColor: Int,
+    val textColor: Int,
+    val bounds: RectF
+)
 
 data class InkStroke(
     val points: List<PointF>,
@@ -33,7 +61,11 @@ data class InkStroke(
     val fillLayers: List<SvgFillLayer>? = null,
     val bitmapReveal: Bitmap? = null,
     val revealBounds: RectF? = null,
-    val textReveal: TextRevealSpec? = null
+    val textReveal: TextRevealSpec? = null,
+    val counterSpec: NumberCounterSpec? = null,
+    val tocSpec: TocBoardSpec? = null,
+    val elementId: String? = null,
+    val animType: String = "hand_draw"
 ) {
     val path: Path = Path().apply {
         if (points.isNotEmpty()) {
@@ -43,6 +75,8 @@ data class InkStroke(
         }
     }
     val length: Float = when {
+        tocSpec != null -> (tocSpec.bounds.width() * 1.5f).coerceAtLeast(120f)
+        counterSpec != null -> (counterSpec.bounds.width() * 1.3f).coerceAtLeast(90f)
         fillLayers != null && revealBounds != null -> (revealBounds.width() * 1.4f).coerceAtLeast(80f)
         bitmapReveal != null && revealBounds != null -> (revealBounds.width() * 1.3f).coerceAtLeast(80f)
         textReveal != null -> (textReveal.bounds.width() * 1.3f).coerceAtLeast(60f)
@@ -56,7 +90,11 @@ data class InkStroke(
             total
         }
     }
-    val bounds: RectF = revealBounds ?: textReveal?.bounds ?: RectF().also { path.computeBounds(it, true) }
+    val bounds: RectF = revealBounds
+        ?: textReveal?.bounds
+        ?: counterSpec?.bounds
+        ?: tocSpec?.bounds
+        ?: RectF().also { path.computeBounds(it, true) }
 }
 
 data class TextRevealSpec(
@@ -70,8 +108,27 @@ data class TextRevealSpec(
     val bounds: RectF
 )
 
-class SceneDrawing(val strokes: List<InkStroke>) {
+class SceneDrawing(
+    val strokes: List<InkStroke>,
+    val theme: String = "dot_grid",
+    val camera: CameraDirective = CameraDirective(),
+    val beats: List<MotionBeat> = emptyList(),
+    val narration: String = "",
+    @Volatile var segmentTimings: List<TtsSegmentTiming> = emptyList(),
+    @Volatile var spokenDurationUs: Long = 0L
+) {
     val totalLength: Float = strokes.sumOf { it.length.toDouble() }.toFloat().coerceAtLeast(1f)
+    val elementBoundsMap: Map<String, RectF> = buildMap {
+        for (s in strokes) {
+            val eid = s.elementId?.takeIf { it.isNotBlank() } ?: continue
+            val existing = this[eid]
+            if (existing == null) {
+                this[eid] = RectF(s.bounds)
+            } else {
+                existing.union(s.bounds)
+            }
+        }
+    }
 }
 
 /**
@@ -86,16 +143,51 @@ object WhiteboardSceneBuilder {
 
     fun backgroundColor(): Int = PAPER_BG
 
-    fun buildScene(context: Context, scene: Scene, width: Int, height: Int): SceneDrawing {
+    fun buildScene(context: Context, scene: Scene, width: Int, height: Int, theme: String? = "dot_grid"): SceneDrawing {
+        val safeTheme = "dot_grid"
         val strokes = mutableListOf<InkStroke>()
         for (item in scene.items) {
-            strokes.addAll(buildItem(context, item, width, height))
+            val built = buildItem(context, item, width, height)
+            val safeAnim = item.anim?.takeIf { it.isNotBlank() } ?: "hand_draw"
+            val tagged = if (!item.id.isNullOrBlank() || safeAnim != "hand_draw") {
+                built.map { s ->
+                    s.copy(
+                        elementId = item.id ?: s.elementId,
+                        animType = safeAnim
+                    )
+                }
+            } else built
+            strokes.addAll(tagged)
         }
-        return SceneDrawing(strokes)
+        return SceneDrawing(
+            strokes = strokes,
+            theme = safeTheme,
+            camera = scene.camera ?: CameraDirective(),
+            beats = scene.beats ?: emptyList(),
+            narration = scene.narration
+        )
     }
 
     fun buildItem(context: Context, item: StoryItem, width: Int, height: Int): List<InkStroke> {
         return when (item.type) {
+            "number" -> buildNumberCounter(
+                value = item.numberValue ?: 0.0,
+                prefix = item.prefix.orEmpty(),
+                suffix = item.suffix.orEmpty(),
+                label = item.text.orEmpty(),
+                placement = item.placement,
+                color = parseColor(item.color, 0xFF2563EB.toInt()),
+                width = width,
+                height = height
+            )
+            "toc" -> buildTocBoard(
+                rawItems = item.text.orEmpty(),
+                meta = item.icon.orEmpty(),
+                placement = item.placement,
+                accentColor = parseColor(item.color, 0xFF2563EB.toInt()),
+                width = width,
+                height = height
+            )
             "text" -> buildText(
                 text = item.text.orEmpty(),
                 placement = item.placement,
@@ -180,7 +272,12 @@ object WhiteboardSceneBuilder {
     }
 
     private fun parseColor(hex: String?, defaultColor: Int): Int = try {
-        if (hex != null && Regex("^#[0-9a-fA-F]{6}$").matches(hex.trim())) Color.parseColor(hex.trim()) else defaultColor
+        val clean = hex?.trim().orEmpty()
+        when {
+            clean.equals("#F8FAFC", ignoreCase = true) || clean.equals("#FFFFFF", ignoreCase = true) -> INK
+            Regex("^#[0-9a-fA-F]{6}$").matches(clean) -> Color.parseColor(clean)
+            else -> defaultColor
+        }
     } catch (_: Exception) {
         defaultColor
     }
@@ -195,11 +292,17 @@ object WhiteboardSceneBuilder {
 
         return when (placement) {
             "top" -> RectF(padX, padY, padX + innerW, padY + innerH * 0.14f)
-            "bottom" -> RectF(padX, h - padY - innerH * 0.13f, padX + innerW, h - padY)
+            "bottom" -> RectF(padX + innerW * 0.06f, padY + innerH * 0.72f, padX + innerW * 0.94f, h - padY)
 
-            "left" -> RectF(padX, padY + innerH * 0.18f, padX + innerW * 0.43f, padY + innerH * 0.80f)
-            "right" -> RectF(padX + innerW * 0.57f, padY + innerH * 0.18f, padX + innerW, padY + innerH * 0.80f)
-            "center-mid" -> RectF(padX + innerW * 0.44f, padY + innerH * 0.36f, padX + innerW * 0.56f, padY + innerH * 0.58f)
+            "left" -> RectF(padX + innerW * 0.03f, padY + innerH * 0.18f, padX + innerW * 0.44f, padY + innerH * 0.71f)
+            "right" -> RectF(padX + innerW * 0.56f, padY + innerH * 0.18f, padX + innerW * 0.97f, padY + innerH * 0.71f)
+            "center-mid" -> RectF(padX + innerW * 0.44f, padY + innerH * 0.34f, padX + innerW * 0.56f, padY + innerH * 0.54f)
+
+            // Hero Left + 3 Sequential Bullets (yebook / GIGL style)
+            "hero-left" -> RectF(padX + innerW * 0.02f, padY + innerH * 0.17f, padX + innerW * 0.43f, padY + innerH * 0.85f)
+            "bullet-1" -> RectF(padX + innerW * 0.48f, padY + innerH * 0.18f, padX + innerW * 0.98f, padY + innerH * 0.38f)
+            "bullet-2" -> RectF(padX + innerW * 0.48f, padY + innerH * 0.41f, padX + innerW * 0.98f, padY + innerH * 0.61f)
+            "bullet-3" -> RectF(padX + innerW * 0.48f, padY + innerH * 0.64f, padX + innerW * 0.98f, padY + innerH * 0.85f)
 
             // 3-Column Flow Layout
             "c3-1-icon" -> RectF(padX + innerW * 0.01f, padY + innerH * 0.19f, padX + innerW * 0.27f, padY + innerH * 0.61f)
@@ -247,8 +350,24 @@ object WhiteboardSceneBuilder {
         width: Int,
         height: Int
     ): List<InkStroke> {
+        val box = placementBox(placement, width, height, 0.58f)
         val svg = IconifyRepository.resolveIcon(context, query, label)
-        return buildSvgDataItem(svg, placement, fallbackColor, width, height)
+        val cleanLabel = label?.trim().orEmpty().take(30)
+        if (svg != null) {
+            val iconBox = if (cleanLabel.isNotEmpty() && box.height() >= 110f) {
+                RectF(box.left, box.top, box.right, box.bottom - box.height() * 0.24f)
+            } else box
+            val built = buildSvgDataInBox(svg, iconBox, fallbackColor, width)
+            if (built.isNotEmpty()) {
+                if (cleanLabel.isNotEmpty() && box.height() >= 110f) {
+                    val lblBox = RectF(box.left, iconBox.bottom + 4f, box.right, box.bottom)
+                    return built + buildUnicodeTextReveal(cleanLabel, lblBox, "sm", INK, "center", width, height)
+                }
+                return built
+            }
+        }
+        val cardText = cleanLabel.ifBlank { query?.trim().orEmpty().ifBlank { "KEY POINT" } }
+        return buildStyledTextCard(box, cardText, fallbackColor, width, height)
     }
 
     private fun buildSvgDataItem(
@@ -260,27 +379,36 @@ object WhiteboardSceneBuilder {
     ): List<InkStroke> {
         val box = placementBox(placement, width, height, 0.56f)
         if (svg != null) {
-            val parsed = IconifySvgParser.parseToTargetBox(svg, box)
-            val result = mutableListOf<InkStroke>()
-            result.addAll(parsed.outlineStrokes)
-            if (parsed.fillLayers.isNotEmpty()) {
-                // Wipe-reveal multicolor fill layers immediately after outlines finish!
-                val anchorPt = parsed.outlineStrokes.lastOrNull()?.points?.lastOrNull()
-                    ?: PointF(parsed.overallBounds.right, parsed.overallBounds.centerY())
-                result.add(
-                    InkStroke(
-                        points = listOf(PointF(parsed.overallBounds.left, parsed.overallBounds.centerY()), anchorPt),
-                        color = fallbackColor,
-                        width = 1f,
-                        fill = false,
-                        fillLayers = parsed.fillLayers,
-                        revealBounds = parsed.overallBounds
-                    )
-                )
-            }
-            if (result.isNotEmpty()) return result
+            val built = buildSvgDataInBox(svg, box, fallbackColor, width)
+            if (built.isNotEmpty()) return built
         }
-        return buildFallbackBadge(box, fallbackColor, width)
+        return buildStyledTextCard(box, "VISUAL", fallbackColor, width, height)
+    }
+
+    private fun buildSvgDataInBox(
+        svg: com.primadex.drawingandstory.story.IconifySvgData,
+        box: RectF,
+        fallbackColor: Int,
+        width: Int
+    ): List<InkStroke> {
+        val parsed = IconifySvgParser.parseToTargetBox(svg, box)
+        val result = mutableListOf<InkStroke>()
+        result.addAll(parsed.outlineStrokes)
+        if (parsed.fillLayers.isNotEmpty()) {
+            val anchorPt = parsed.outlineStrokes.lastOrNull()?.points?.lastOrNull()
+                ?: PointF(parsed.overallBounds.right, parsed.overallBounds.centerY())
+            result.add(
+                InkStroke(
+                    points = listOf(PointF(parsed.overallBounds.left, parsed.overallBounds.centerY()), anchorPt),
+                    color = fallbackColor,
+                    width = 1f,
+                    fill = false,
+                    fillLayers = parsed.fillLayers,
+                    revealBounds = parsed.overallBounds
+                )
+            )
+        }
+        return result
     }
 
     private fun buildArrowItem(
@@ -326,19 +454,40 @@ object WhiteboardSceneBuilder {
         )
     }
 
-    private fun buildFallbackBadge(box: RectF, color: Int, width: Int): List<InkStroke> {
+    private fun buildStyledTextCard(box: RectF, text: String, color: Int, width: Int, height: Int): List<InkStroke> {
+        val cardW = min(box.width() * 0.92f, max(220f, width * 0.30f))
+        val cardH = min(box.height() * 0.72f, max(78f, height * 0.19f))
         val cx = box.centerX()
         val cy = box.centerY()
-        val r = min(box.width(), box.height()) * 0.36f
-        val sw = (width / 1280f * 4f).coerceAtLeast(2.2f)
-        val pts = (0..24).map { i ->
-            val a = i * 2.0 * PI / 24.0
-            PointF(cx + (cos(a) * r).toFloat(), cy + (sin(a) * r).toFloat())
-        }
-        return listOf(
-            InkStroke(pts, color, sw),
-            InkStroke(listOf(PointF(cx - r * 0.35f, cy), PointF(cx - r * 0.05f, cy + r * 0.32f), PointF(cx + r * 0.42f, cy - r * 0.3f)), color, sw)
+        val rect = RectF(cx - cardW / 2f, cy - cardH / 2f, cx + cardW / 2f, cy + cardH / 2f)
+        val r = 16f
+        val fillPath = Path().apply { addRoundRect(rect, r, r, Path.Direction.CW) }
+        val borderPts = listOf(
+            PointF(rect.left + r, rect.top),
+            PointF(rect.right - r, rect.top),
+            PointF(rect.right, rect.top + r),
+            PointF(rect.right, rect.bottom - r),
+            PointF(rect.right - r, rect.bottom),
+            PointF(rect.left + r, rect.bottom),
+            PointF(rect.left, rect.bottom - r),
+            PointF(rect.left, rect.top + r),
+            PointF(rect.left + r, rect.top)
         )
+        val sw = (width / 1280f * 3.0f).coerceAtLeast(2.0f)
+        val tintFill = Color.argb(26, Color.red(color), Color.green(color), Color.blue(color))
+        val out = mutableListOf(
+            InkStroke(
+                points = borderPts,
+                color = color,
+                width = 1f,
+                fillLayers = listOf(SvgFillLayer(fillPath, tintFill, rect)),
+                revealBounds = rect
+            ),
+            InkStroke(borderPts, color, sw, animType = "pop_scale")
+        )
+        val innerBox = RectF(rect.left + 12f, rect.top + 8f, rect.right - 12f, rect.bottom - 8f)
+        out.addAll(buildUnicodeTextReveal(text.take(42), innerBox, "md", INK, "center", width, height))
+        return out
     }
 
     private fun buildText(
@@ -490,52 +639,48 @@ object WhiteboardSceneBuilder {
         width: Int,
         height: Int
     ): List<InkStroke> {
-        val unitScale = min(width / 820f, height / 480f).coerceIn(0.6f, 1.85f)
+        val unitScale = min(width / 820f, height / 480f).coerceIn(0.65f, 1.85f)
         var ts = (when (sizeKey) {
             "lg" -> 26f
-            "md" -> 20f
-            else -> 15f
+            "md" -> 21f
+            else -> 17f
         }) * unitScale
 
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textSize = ts
         }
-
-        fun wrap(size: Float): List<String> {
-            paint.textSize = size
-            val words = text.split(Regex("\\s+"))
-            val lines = mutableListOf<String>()
-            var cur = ""
-            for (w in words) {
-                val cand = if (cur.isEmpty()) w else "$cur $w"
-                if (paint.measureText(cand) <= box.width() - 12f) {
-                    cur = cand
-                } else {
-                    if (cur.isNotEmpty()) lines.add(cur)
-                    cur = w
-                }
-            }
-            if (cur.isNotEmpty()) lines.add(cur)
-            return lines
-        }
-
-        var lines = wrap(ts)
-        while (lines.size * ts * 1.28f > box.height() && ts > 11f * unitScale) {
+        val availW = max(60, (box.width() - 16f).toInt())
+        val layoutAlign = if (align == "left") Layout.Alignment.ALIGN_NORMAL else Layout.Alignment.ALIGN_CENTER
+        var sl = StaticLayout.Builder.obtain(text, 0, text.length, tp, availW)
+            .setAlignment(layoutAlign)
+            .setLineSpacing(0f, 1.18f)
+            .setIncludePad(false)
+            .build()
+        while (sl.height > box.height() && ts > 12f * unitScale) {
             ts *= 0.88f
-            lines = wrap(ts)
+            tp.textSize = ts
+            sl = StaticLayout.Builder.obtain(text, 0, text.length, tp, availW)
+                .setAlignment(layoutAlign)
+                .setLineSpacing(0f, 1.18f)
+                .setIncludePad(false)
+                .build()
         }
-        val lineH = ts * 1.28f
-        val totalH = lines.size * lineH
-        val startY = box.top + max(0f, (box.height() - totalH) / 2f) + ts
+
+        val startY = box.top + max(0f, (box.height() - sl.height) / 2f)
         val centerAlign = align != "left"
-        val startX = if (centerAlign) box.centerX() else box.left + 6f
+        val startX = if (centerAlign) box.left + (box.width() - availW) / 2f else box.left + 8f
+
+        val lines = (0 until sl.lineCount).map { li ->
+            text.substring(sl.getLineStart(li), sl.getLineEnd(li)).trim()
+        }.filter { it.isNotEmpty() }
 
         val spec = TextRevealSpec(
             lines = lines,
             startX = startX,
             startY = startY,
             textSize = ts,
-            lineHeight = lineH,
+            lineHeight = (sl.height.toFloat() / sl.lineCount.coerceAtLeast(1)),
             color = color,
             alignCenter = centerAlign,
             bounds = box
@@ -549,6 +694,117 @@ object WhiteboardSceneBuilder {
             )
         )
     }
+
+    private fun buildNumberCounter(
+        value: Double,
+        prefix: String,
+        suffix: String,
+        label: String,
+        placement: String,
+        color: Int,
+        width: Int,
+        height: Int
+    ): List<InkStroke> {
+        val box = placementBox(placement, width, height, 0.56f)
+        val numSize = min(box.height() * 0.44f, width / 11f).coerceIn(28f, 76f)
+        return listOf(
+            InkStroke(
+                points = listOf(PointF(box.left, box.centerY()), PointF(box.right, box.centerY())),
+                color = color,
+                width = 2f,
+                animType = "number_counter",
+                counterSpec = NumberCounterSpec(
+                    startValue = 0.0,
+                    endValue = value,
+                    prefix = prefix,
+                    suffix = suffix,
+                    label = label.take(28),
+                    color = color,
+                    textSize = numSize,
+                    bounds = box
+                )
+            )
+        )
+    }
+
+    private fun buildTocBoard(
+        rawItems: String,
+        meta: String,
+        placement: String,
+        accentColor: Int,
+        width: Int,
+        height: Int
+    ): List<InkStroke> {
+        val box = placementBox(placement, width, height, 0.85f)
+        val entries = rawItems.split("|").map { it.trim() }.filter { it.isNotEmpty() }.take(5)
+        val doneCount = Regex("done:(\\d+)").find(meta)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val activeIdx = Regex("active:(-?\\d+)").find(meta)?.groupValues?.get(1)?.toIntOrNull() ?: -1
+        return listOf(
+            InkStroke(
+                points = listOf(PointF(box.left, box.centerY()), PointF(box.right, box.centerY())),
+                color = accentColor,
+                width = 2f,
+                animType = "top_down_wipe",
+                tocSpec = TocBoardSpec(
+                    items = entries,
+                    doneCount = doneCount,
+                    activeIdx = activeIdx,
+                    accentColor = accentColor,
+                    textColor = INK,
+                    bounds = box
+                )
+            )
+        )
+    }
+}
+
+internal fun resolveBeatTimingFraction(
+    triggerWord: String,
+    beatIdx: Int,
+    beatCount: Int,
+    narration: String,
+    segmentTimings: List<TtsSegmentTiming>,
+    spokenDurationUs: Long
+): Float {
+    val trigger = triggerWord.trim()
+    val totalUs = (spokenDurationUs.takeIf { it > 0L }
+        ?: segmentTimings.lastOrNull()?.endUs
+        ?: 0L)
+    if (trigger.isNotEmpty() && segmentTimings.isNotEmpty() && totalUs > 0L) {
+        val seg = segmentTimings.firstOrNull { it.text.contains(trigger, ignoreCase = true) }
+        if (seg != null) {
+            val segWords = seg.text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            val wIdx = segWords.indexOfFirst { it.contains(trigger, ignoreCase = true) }
+            val innerFrac = if (wIdx >= 0 && segWords.isNotEmpty()) {
+                wIdx.toFloat() / segWords.size.toFloat()
+            } else 0.35f
+            val exactUs = seg.startUs + ((seg.endUs - seg.startUs).coerceAtLeast(0L) * innerFrac).toLong()
+            return (exactUs.toFloat() / totalUs.toFloat()).coerceIn(0.08f, 0.90f)
+        }
+    }
+    val words = narration.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (trigger.isNotEmpty() && words.isNotEmpty()) {
+        val wordIdx = words.indexOfFirst { it.contains(trigger, ignoreCase = true) }
+        if (wordIdx >= 0) {
+            return (wordIdx.toFloat() / words.size.toFloat()).coerceIn(0.10f, 0.90f)
+        }
+    }
+    return 0.14f + (beatIdx.toFloat() / beatCount.coerceAtLeast(1).toFloat()) * 0.72f
+}
+
+internal fun formatCounterDisplay(
+    intVal: Long,
+    endValue: Long,
+    prefix: String = "",
+    suffix: String = ""
+): String {
+    val isYearLike = endValue in 1000L..2150L && prefix.isBlank()
+    val formatted = if (isYearLike) {
+        intVal.toString()
+    } else {
+        NumberFormat.getIntegerInstance(Locale.forLanguageTag("en-IN")).format(intVal)
+    }
+    return "$prefix$formatted$suffix"
 }
 
 /**
@@ -572,6 +828,37 @@ object WhiteboardDraw {
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
     }
 
+    private fun easeOutCubic(t: Float): Float {
+        val u = 1f - t.coerceIn(0f, 1f)
+        return 1f - u * u * u
+    }
+
+    private fun easeInOutCubic(t: Float): Float {
+        val x = t.coerceIn(0f, 1f)
+        return if (x < 0.5f) 4f * x * x * x else 1f - (-2f * x + 2f).pow(3) / 2f
+    }
+
+    private fun easeOutBack(t: Float): Float {
+        val x = t.coerceIn(0f, 1f)
+        val c1 = 1.70158f
+        val c3 = c1 + 1f
+        return 1f + c3 * (x - 1f).pow(3) + c1 * (x - 1f).pow(2)
+    }
+
+    private fun resolveBeatTriggerFraction(
+        beat: MotionBeat,
+        beatIdx: Int,
+        beatCount: Int,
+        drawing: SceneDrawing
+    ): Float = resolveBeatTimingFraction(
+        triggerWord = beat.triggerWord,
+        beatIdx = beatIdx,
+        beatCount = beatCount,
+        narration = drawing.narration,
+        segmentTimings = drawing.segmentTimings,
+        spokenDurationUs = drawing.spokenDurationUs
+    )
+
     fun drawScene(
         canvas: Canvas,
         drawing: SceneDrawing,
@@ -580,15 +867,76 @@ object WhiteboardDraw {
         height: Int,
         drawHand: Boolean = true
     ) {
-        canvas.drawColor(WhiteboardSceneBuilder.backgroundColor())
-        drawDotGrid(canvas, width, height)
+        val isSlate = false
+        val isCoral = false
+        val bgColor = WhiteboardSceneBuilder.backgroundColor()
+        canvas.drawColor(bgColor)
+        drawDotGrid(canvas, width, height, "dot_grid")
 
         if (drawing.strokes.isEmpty()) return
 
         val p = progress.coerceIn(0f, 1f)
-        var remaining = drawing.totalLength * p
+
+        // Frame-safe Virtual 2D Camera keeping all animated whiteboard content inside the frame
+        val wF = width.toFloat()
+        val hF = height.toFloat()
+        val camTargetBox = drawing.elementBoundsMap[drawing.camera.target]
+        val camT = easeInOutCubic((p / 0.78f).coerceIn(0f, 1f))
+        val targetZoom = when (drawing.camera.action) {
+            "zoom_in" -> if (camTargetBox != null) 1.09f else 1.0f
+            "pan_to" -> if (camTargetBox != null) 1.06f else 1.0f
+            "zoom_out" -> 1.0f
+            else -> 1.0f
+        }
+        val startZoom = if (drawing.camera.action == "zoom_out") 1.07f else 1.0f
+        val zoom = startZoom + (targetZoom - startZoom) * camT
+
+        val rawTargetCx = camTargetBox?.centerX() ?: (wF / 2f)
+        val rawTargetCy = camTargetBox?.centerY() ?: (hF / 2f)
+        val halfVisibleW = (wF / 2f) / zoom.coerceAtLeast(1f)
+        val halfVisibleH = (hF / 2f) / zoom.coerceAtLeast(1f)
+        val safeCx = rawTargetCx.coerceIn(halfVisibleW, (wF - halfVisibleW).coerceAtLeast(halfVisibleW))
+        val safeCy = rawTargetCy.coerceIn(halfVisibleH, (hF - halfVisibleH).coerceAtLeast(halfVisibleH))
+
+        val camCx = if (drawing.camera.action == "zoom_out") {
+            safeCx + ((wF / 2f) - safeCx) * camT
+        } else {
+            (wF / 2f) + (safeCx - (wF / 2f)) * camT
+        }
+        val camCy = if (drawing.camera.action == "zoom_out") {
+            safeCy + ((hF / 2f) - safeCy) * camT
+        } else {
+            (hF / 2f) + (safeCy - (hF / 2f)) * camT
+        }
+
+        // Resolve active sequential highlight beat using exact Piper TTS clause timing
+        var activeHighlightTarget: String? = null
+        var highlightLocalProgress = 0f
+        val beatCount = drawing.beats.size.coerceAtLeast(1)
+        drawing.beats.forEachIndexed { beatIdx, beat ->
+            if (beat.action == "highlight" || beat.anim == "circle_loop") {
+                val trigFrac = resolveBeatTriggerFraction(beat, beatIdx, beatCount, drawing)
+                if (p >= trigFrac) {
+                    activeHighlightTarget = beat.target
+                    highlightLocalProgress = ((p - trigFrac) / 0.28f).coerceIn(0f, 1f)
+                }
+            }
+        }
+
+        canvas.save()
+        canvas.clipRect(0f, 0f, wF, hF)
+
+        // Subtle inner whiteboard margin (0.96x) so all animated strokes & labels stay comfortably under the frame
+        canvas.save()
+        canvas.translate(wF / 2f, hF / 2f)
+        canvas.scale(zoom * 0.96f, zoom * 0.96f)
+        canvas.translate(-camCx, -camCy)
+
+        // Finish ink strokes, counters & color fills cleanly by 78% of scene time so zero counters/bullets remain unfinished
+        val drawP = (p / 0.78f).coerceIn(0f, 1f)
+        var remaining = drawing.totalLength * drawP
         var lastPoint: PointF? = null
-        var lastColor = 0xFF1E293B.toInt()
+        var lastColor = if (isSlate) 0xFFF8FAFC.toInt() else 0xFF1E293B.toInt()
         var stillDrawing = false
 
         for (stroke in drawing.strokes) {
@@ -605,15 +953,139 @@ object WhiteboardDraw {
                 fullyDrawn = false
             }
 
+            // Focus dimming: NEVER fade counters/stats below full opacity; keep unfocused elements readable (0.78f)
+            val isDimmed = activeHighlightTarget != null &&
+                stroke.counterSpec == null &&
+                stroke.elementId != null &&
+                stroke.elementId != activeHighlightTarget &&
+                !stroke.elementId.contains("hdr")
+            val dimAlphaFactor = if (isDimmed) 0.78f else 1f
+
+            // Apply motion graphics transform per element animation type
+            val bCenter = stroke.bounds
+            canvas.save()
+            when (stroke.animType) {
+                "pop_scale" -> {
+                    val s = if (fullyDrawn) 1f else (0.76f + 0.24f * easeOutBack(localProgress))
+                    canvas.scale(s, s, bCenter.centerX(), bCenter.centerY())
+                }
+                "slide_in" -> {
+                    val dx = if (fullyDrawn) 0f else (1f - easeOutCubic(localProgress)) * (-wF * 0.08f)
+                    canvas.translate(dx, 0f)
+                }
+            }
+
             when {
+                stroke.tocSpec != null -> {
+                    val spec = stroke.tocSpec
+                    val tb = spec.bounds
+                    canvas.save()
+                    if (!fullyDrawn) {
+                        canvas.clipRect(tb.left - 4f, tb.top - 4f, tb.right + 4f, tb.top + tb.height() * easeOutCubic(localProgress) + 4f)
+                    }
+                    val rowH = (tb.height() / spec.items.size.coerceAtLeast(1)).coerceIn(34f, 68f)
+                    val rowTextSize = (rowH * 0.44f).coerceIn(17f, 28f)
+                    val rowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                        textSize = rowTextSize
+                    }
+                    val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+                    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.2f }
+
+                    spec.items.forEachIndexed { idx, label ->
+                        val ryTop = tb.top + idx * rowH + 4f
+                        val ryBot = ryTop + rowH - 8f
+                        val rowRect = RectF(tb.left + 12f, ryTop, tb.right - 12f, ryBot)
+                        val isDone = idx < spec.doneCount
+                        val isActive = idx == spec.activeIdx
+
+                        cardPaint.color = when {
+                            isActive -> if (isSlate) Color.argb(65, 56, 189, 248) else Color.argb(28, 37, 99, 235)
+                            isDone -> Color.argb(26, 22, 163, 74)
+                            else -> if (isSlate) Color.argb(36, 148, 163, 184) else Color.argb(18, 100, 116, 139)
+                        }
+                        canvas.drawRoundRect(rowRect, 14f, 14f, cardPaint)
+
+                        rowPaint.color = when {
+                            isDone -> 0xFF16A34A.toInt()
+                            isActive -> spec.accentColor
+                            else -> if (isSlate) 0xFFE2E8F0.toInt() else spec.textColor
+                        }
+                        rowPaint.alpha = (255 * dimAlphaFactor).toInt()
+                        val textY = rowRect.centerY() + rowTextSize * 0.34f
+                        canvas.drawText(label, rowRect.left + 20f, textY, rowPaint)
+
+                        if (isDone) {
+                            // Draw crisp green checkmark on finished chapter
+                            val checkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = 0xFF16A34A.toInt()
+                                style = Paint.Style.STROKE
+                                strokeWidth = 4.5f
+                                strokeCap = Paint.Cap.ROUND
+                                strokeJoin = Paint.Join.ROUND
+                            }
+                            val cx = rowRect.right - 34f
+                            val cy = rowRect.centerY()
+                            val chk = Path().apply {
+                                moveTo(cx - 10f, cy)
+                                lineTo(cx - 2f, cy + 8f)
+                                lineTo(cx + 12f, cy - 8f)
+                            }
+                            canvas.drawPath(chk, checkPaint)
+                        } else if (isActive) {
+                            // Animated hand-drawn oval highlight around the upcoming active chapter!
+                            val loopSweep = 360f * easeOutCubic(if (fullyDrawn) 1f else localProgress)
+                            borderPaint.color = 0xFFF59E0B.toInt()
+                            borderPaint.strokeWidth = 4f
+                            val oval = RectF(rowRect.left - 4f, rowRect.top - 3f, rowRect.right + 4f, rowRect.bottom + 3f)
+                            canvas.drawArc(oval, -90f, loopSweep, false, borderPaint)
+                        }
+                    }
+                    canvas.restore()
+                    lastPoint = PointF(tb.centerX(), tb.top + tb.height() * localProgress)
+                    lastColor = spec.accentColor
+                }
+                stroke.counterSpec != null -> {
+                    val spec = stroke.counterSpec
+                    val cb = spec.bounds
+                    val tCount = if (fullyDrawn) 1f else easeOutCubic(localProgress)
+                    val curVal = if (fullyDrawn) spec.endValue else spec.startValue + (spec.endValue - spec.startValue) * tCount
+                    val fullNum = formatCounterDisplay(curVal.toLong(), spec.endValue.toLong(), spec.prefix, spec.suffix)
+
+                    val numPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = spec.color
+                        alpha = 255
+                        textSize = spec.textSize
+                        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                        textAlign = Paint.Align.CENTER
+                    }
+                    canvas.drawText(fullNum, cb.centerX(), cb.centerY(), numPaint)
+                    if (spec.label.isNotBlank()) {
+                        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = if (isSlate) 0xFFCBD5E1.toInt() else 0xFF1E293B.toInt()
+                            alpha = 255
+                            textSize = (spec.textSize * 0.38f).coerceIn(17f, 28f)
+                            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                            textAlign = Paint.Align.CENTER
+                        }
+                        canvas.drawText(spec.label.uppercase(), cb.centerX(), cb.centerY() + spec.textSize * 0.65f, subPaint)
+                    }
+                    lastPoint = PointF(cb.centerX(), cb.centerY())
+                    lastColor = spec.color
+                }
                 stroke.fillLayers != null && stroke.revealBounds != null -> {
                     val b = stroke.revealBounds
                     canvas.save()
                     if (!fullyDrawn) {
-                        canvas.clipRect(b.left - 2f, b.top - 2f, b.left + b.width() * localProgress + 2f, b.bottom + 2f)
+                        if (stroke.animType == "top_down_wipe") {
+                            canvas.clipRect(b.left - 2f, b.top - 2f, b.right + 2f, b.top + b.height() * easeOutCubic(localProgress) + 2f)
+                        } else {
+                            canvas.clipRect(b.left - 2f, b.top - 2f, b.left + b.width() * localProgress + 2f, b.bottom + 2f)
+                        }
                     }
                     for (layer in stroke.fillLayers) {
                         fillPaint.color = layer.color
+                        fillPaint.alpha = (255 * dimAlphaFactor).toInt()
                         canvas.drawPath(layer.path, fillPaint)
                     }
                     canvas.restore()
@@ -625,9 +1097,14 @@ object WhiteboardDraw {
                     val bmp = stroke.bitmapReveal
                     canvas.save()
                     if (!fullyDrawn) {
-                        canvas.clipRect(b.left - 2f, b.top - 2f, b.left + b.width() * localProgress + 2f, b.bottom + 2f)
+                        if (stroke.animType == "top_down_wipe") {
+                            canvas.clipRect(b.left - 2f, b.top - 2f, b.right + 2f, b.top + b.height() * easeOutCubic(localProgress) + 2f)
+                        } else {
+                            canvas.clipRect(b.left - 2f, b.top - 2f, b.left + b.width() * localProgress + 2f, b.bottom + 2f)
+                        }
                     }
-                    canvas.drawBitmap(bmp, null, b, null)
+                    val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { alpha = (255 * dimAlphaFactor).toInt() }
+                    canvas.drawBitmap(bmp, null, b, bmpPaint)
                     canvas.restore()
                     lastPoint = PointF(b.left + b.width() * localProgress, b.centerY())
                     lastColor = stroke.color
@@ -635,28 +1112,46 @@ object WhiteboardDraw {
                 stroke.textReveal != null -> {
                     val spec = stroke.textReveal
                     val b = spec.bounds
+                    val fullText = spec.lines.joinToString("\n")
+                    val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = if (isSlate && spec.color == 0xFF1E293B.toInt()) 0xFFF8FAFC.toInt() else spec.color
+                        alpha = (255 * dimAlphaFactor).toInt()
+                        textSize = spec.textSize
+                        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                    }
+                    val availW = max(40, (b.width() - 8f).toInt())
+                    val sl = StaticLayout.Builder.obtain(fullText, 0, fullText.length, tp, availW)
+                        .setAlignment(if (spec.alignCenter) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL)
+                        .setLineSpacing(0f, 1.18f)
+                        .setIncludePad(false)
+                        .build()
+
                     canvas.save()
                     if (!fullyDrawn) {
-                        canvas.clipRect(b.left - 2f, b.top - 2f, b.left + b.width() * localProgress + 2f, b.bottom + 2f)
+                        if (stroke.animType == "top_down_wipe") {
+                            canvas.clipRect(b.left - 2f, b.top - 2f, b.right + 2f, b.top + b.height() * easeOutCubic(localProgress) + 2f)
+                        } else {
+                            canvas.clipRect(b.left - 2f, b.top - 2f, b.left + b.width() * localProgress + 2f, b.bottom + 2f)
+                        }
                     }
-                    textPaint.color = spec.color
-                    textPaint.textSize = spec.textSize
-                    textPaint.textAlign = if (spec.alignCenter) Paint.Align.CENTER else Paint.Align.LEFT
-                    spec.lines.forEachIndexed { idx, line ->
-                        canvas.drawText(line, spec.startX, spec.startY + idx * spec.lineHeight, textPaint)
-                    }
+                    val drawX = if (spec.alignCenter) b.left + (b.width() - availW) / 2f else b.left + 4f
+                    val drawY = b.top + max(0f, (b.height() - sl.height) / 2f)
+                    canvas.translate(drawX, drawY)
+                    sl.draw(canvas)
                     canvas.restore()
                     lastPoint = PointF(b.left + b.width() * localProgress, b.centerY())
                     lastColor = spec.color
                 }
                 stroke.fill -> {
                     fillPaint.color = stroke.color
+                    fillPaint.alpha = (255 * dimAlphaFactor).toInt()
                     canvas.drawPath(stroke.path, fillPaint)
                     lastPoint = stroke.points.lastOrNull()
                     lastColor = stroke.color
                 }
                 else -> {
-                    strokePaint.color = stroke.color
+                    strokePaint.color = if (isSlate && stroke.color == 0xFF1E293B.toInt()) 0xFFF8FAFC.toInt() else stroke.color
+                    strokePaint.alpha = (255 * dimAlphaFactor).toInt()
                     strokePaint.strokeWidth = stroke.width
                     lastColor = stroke.color
                     if (fullyDrawn) {
@@ -675,6 +1170,7 @@ object WhiteboardDraw {
                     }
                 }
             }
+            canvas.restore()
 
             if (fullyDrawn) {
                 stillDrawing = remaining > 0f
@@ -685,23 +1181,71 @@ object WhiteboardDraw {
             }
         }
 
-        if (drawHand && stillDrawing && p < 1f && lastPoint != null) {
-            drawWritingHand(canvas, lastPoint.x, lastPoint.y, lastColor, width, height)
+        // Draw animated circle_loop highlight oval on active beat target
+        if (activeHighlightTarget != null && highlightLocalProgress > 0f) {
+            drawing.elementBoundsMap[activeHighlightTarget]?.let { tb ->
+                val loopPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = if (isSlate) 0xFF2DD4BF.toInt() else 0xFFF59E0B.toInt()
+                    style = Paint.Style.STROKE
+                    strokeWidth = (width / 220f).coerceIn(3f, 6f)
+                    strokeCap = Paint.Cap.ROUND
+                }
+                val oval = RectF(tb.left - 12f, tb.top - 10f, tb.right + 12f, tb.bottom + 10f)
+                canvas.drawArc(oval, -90f, 360f * easeOutCubic(highlightLocalProgress), false, loopPaint)
+            }
         }
+
+        canvas.restore()
+
+        // Draw real transparent marker-hand image inside the clipped frame, aligned to screen-space ink nib tip
+        if (drawHand && stillDrawing && p < 1f && lastPoint != null) {
+            val effectiveScale = zoom * 0.96f
+            val screenTipX = (lastPoint.x - camCx) * effectiveScale + (wF / 2f)
+            val screenTipY = (lastPoint.y - camCy) * effectiveScale + (hF / 2f)
+            drawWritingHand(canvas, screenTipX, screenTipY, lastColor, width, height)
+        }
+
+        // Subtle crisp frame border so all animated whiteboard scenes stay cleanly framed
+        val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+            color = if (isSlate) Color.argb(48, 148, 163, 184) else Color.argb(38, 15, 23, 42)
+        }
+        canvas.drawRect(1f, 1f, wF - 1f, hF - 1f, framePaint)
+
+        canvas.restore()
     }
 
-    private fun drawDotGrid(canvas: Canvas, width: Int, height: Int) {
-        val step = max(28f, width / 28f)
-        val dotR = max(1.2f, width / 750f)
-        var x = step
-        while (x < width) {
-            var y = step
-            while (y < height) {
-                canvas.drawCircle(x, y, dotR, gridPaint)
-                y += step
+    @Volatile
+    private var dotGridCache: Triple<Int, Int, Bitmap>? = null
+
+    private fun drawDotGrid(canvas: Canvas, width: Int, height: Int, theme: String = "dot_grid") {
+        val existing = dotGridCache
+        val bmp = if (existing != null && existing.first == width && existing.second == height && !existing.third.isRecycled) {
+            existing.third
+        } else {
+            val fresh = Bitmap.createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            val c = Canvas(fresh)
+            gridPaint.color = when (theme) {
+                "slate_board" -> Color.argb(55, 148, 163, 184)
+                "coral_board" -> Color.argb(65, 251, 146, 60)
+                else -> Color.argb(65, 148, 163, 184)
             }
-            x += step
+            val step = max(28f, width / 28f)
+            val dotR = max(1.2f, width / 750f)
+            var x = step
+            while (x < width) {
+                var y = step
+                while (y < height) {
+                    c.drawCircle(x, y, dotR, gridPaint)
+                    y += step
+                }
+                x += step
+            }
+            dotGridCache = Triple(width, height, fresh)
+            fresh
         }
+        canvas.drawBitmap(bmp, 0f, 0f, null)
     }
 
     private fun partialStroke(stroke: InkStroke, amount: Float): List<PointF> {
@@ -727,143 +1271,39 @@ object WhiteboardDraw {
         return out
     }
 
-    private fun drawWritingHand(canvas: Canvas, tipX: Float, tipY: Float, inkColor: Int, width: Int, height: Int) {
-        val scale = (min(width, height) / 480f).coerceIn(0.62f, 1.35f)
-        canvas.save()
-        canvas.translate(tipX, tipY)
-        canvas.scale(scale, scale)
+    @Volatile
+    private var handBitmapCache: Bitmap? = null
+    private val handBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-        // Cast shadow
-        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(38, 15, 23, 42)
+    fun ensureHandBitmap(context: Context) {
+        if (handBitmapCache != null) return
+        synchronized(this) {
+            if (handBitmapCache == null) {
+                handBitmapCache = runCatching {
+                    BitmapFactory.decodeResource(context.resources, R.drawable.writing_hand)
+                }.getOrNull()
+            }
+        }
+    }
+
+    private fun drawWritingHand(canvas: Canvas, tipX: Float, tipY: Float, inkColor: Int, width: Int, height: Int) {
+        val handBmp = handBitmapCache ?: return
+        // Align marker nib pixel fraction (0.0024, 0.0678) directly at (tipX, tipY) inside the clipped video frame
+        val destH = (height * 0.72f).coerceIn(180f, 760f)
+        val destW = destH * (handBmp.width.toFloat() / handBmp.height.toFloat())
+        val nibOffsetX = destW * 0.0024f
+        val nibOffsetY = destH * 0.0678f
+
+        val left = tipX - nibOffsetX
+        val top = tipY - nibOffsetY
+        val destRect = RectF(left, top, left + destW, top + destH)
+
+        val tipGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(50, Color.red(inkColor), Color.green(inkColor), Color.blue(inkColor))
             style = Paint.Style.FILL
         }
-        val shadow = Path().apply {
-            moveTo(12f, 16f)
-            cubicTo(30f, 4f, 90f, -2f, 142f, 38f)
-            cubicTo(174f, 62f, 206f, 106f, 232f, 162f)
-            lineTo(140f, 182f)
-            cubicTo(104f, 142f, 70f, 116f, 42f, 100f)
-            cubicTo(22f, 86f, 10f, 60f, 12f, 16f)
-            close()
-        }
-        canvas.drawPath(shadow, shadowPaint)
-
-        // Curled lower fingers
-        val skinBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#9A6548")
-            style = Paint.Style.STROKE
-            strokeWidth = 1.5f
-        }
-        fun drawFinger(cx: Float, cy: Float, w: Float, h: Float, rotDeg: Float, c1: Int, c2: Int) {
-            canvas.save()
-            canvas.translate(cx, cy)
-            canvas.rotate(rotDeg)
-            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = LinearGradient(0f, -h / 2f, 0f, h / 2f, c1, c2, Shader.TileMode.CLAMP)
-            }
-            val rect = RectF(-w / 2f, -h / 2f, w / 2f, h / 2f)
-            canvas.drawRoundRect(rect, h * 0.48f, h * 0.48f, p)
-            canvas.drawRoundRect(rect, h * 0.48f, h * 0.48f, skinBorder)
-            canvas.restore()
-        }
-        drawFinger(56f, 68f, 44f, 17f, 19.5f, Color.parseColor("#E5B392"), Color.parseColor("#C88C69"))
-        drawFinger(48f, 52f, 50f, 19f, 16f, Color.parseColor("#ECC0A1"), Color.parseColor("#D19672"))
-        drawFinger(38f, 34f, 54f, 20f, 12.6f, Color.parseColor("#F2C8AB"), Color.parseColor("#D79E7A"))
-
-        // Whiteboard marker pen (nib tip at 0,0)
-        canvas.save()
-        canvas.rotate(-35.5f)
-        val nibPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkColor }
-        val nib = Path().apply { moveTo(0f, 0f); lineTo(10f, -3.5f); lineTo(10f, 3.5f); close() }
-        canvas.drawPath(nib, nibPaint)
-
-        val collarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(0f, -7f, 0f, 7f, Color.parseColor("#334155"), Color.parseColor("#0F172A"), Shader.TileMode.CLAMP)
-        }
-        val collar = Path().apply { moveTo(9f, -3.8f); lineTo(28f, -7.2f); lineTo(28f, 7.2f); lineTo(9f, 3.8f); close() }
-        canvas.drawPath(collar, collarPaint)
-        canvas.drawRect(27f, -7.4f, 35f, 7.4f, nibPaint)
-
-        val barrelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(0f, -8.5f, 0f, 8.5f, Color.WHITE, Color.parseColor("#CBD5E1"), Shader.TileMode.CLAMP)
-        }
-        val barrelStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#94A3B8")
-            style = Paint.Style.STROKE
-            strokeWidth = 1.1f
-        }
-        val barrelRect = RectF(34f, -8f, 152f, 8f)
-        canvas.drawRoundRect(barrelRect, 3f, 3f, barrelPaint)
-        canvas.drawRoundRect(barrelRect, 3f, 3f, barrelStroke)
-        canvas.drawRect(62f, -3.2f, 114f, 1f, nibPaint)
-        canvas.drawRoundRect(RectF(148f, -7.8f, 162f, 7.8f), 4f, 4f, nibPaint)
-        canvas.restore()
-
-        // Palm + wrist
-        val palmPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(30f, -10f, 150f, 120f, Color.parseColor("#F8D5BA"), Color.parseColor("#D9A380"), Shader.TileMode.CLAMP)
-        }
-        val palm = Path().apply {
-            moveTo(64f, -2f)
-            cubicTo(96f, -12f, 132f, 4f, 156f, 36f)
-            cubicTo(174f, 62f, 186f, 86f, 200f, 114f)
-            lineTo(138f, 148f)
-            cubicTo(114f, 118f, 86f, 98f, 60f, 84f)
-            cubicTo(44f, 74f, 44f, 48f, 52f, 22f)
-            close()
-        }
-        canvas.drawPath(palm, palmPaint)
-        canvas.drawPath(palm, skinBorder)
-
-        // Index finger
-        val idxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(16f, -24f, 86f, 8f, Color.parseColor("#FAE0CB"), Color.parseColor("#ECC0A1"), Shader.TileMode.CLAMP)
-        }
-        val idxFinger = Path().apply {
-            moveTo(80f, -4f)
-            cubicTo(56f, -22f, 34f, -24f, 19f, -15f)
-            cubicTo(12f, -10f, 13f, -1f, 21f, 2f)
-            cubicTo(36f, 7f, 56f, 4f, 80f, 14f)
-            close()
-        }
-        canvas.drawPath(idxFinger, idxPaint)
-        canvas.drawPath(idxFinger, skinBorder)
-
-        // Thumb
-        val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(16f, 4f, 96f, 62f, Color.parseColor("#FAE0CB"), Color.parseColor("#E7B897"), Shader.TileMode.CLAMP)
-        }
-        val thumb = Path().apply {
-            moveTo(92f, 48f)
-            cubicTo(64f, 46f, 40f, 34f, 24f, 20f)
-            cubicTo(16f, 13f, 18f, 3f, 28f, 3f)
-            cubicTo(45f, 4f, 68f, 16f, 94f, 24f)
-            close()
-        }
-        canvas.drawPath(thumb, thumbPaint)
-        canvas.drawPath(thumb, skinBorder)
-
-        // Sleeve cuff
-        val sleevePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(132f, 134f, 220f, 180f, Color.parseColor("#1E293B"), Color.parseColor("#020617"), Shader.TileMode.CLAMP)
-        }
-        val sleeve = Path().apply {
-            moveTo(132f, 134f)
-            lineTo(194f, 98f)
-            lineTo(246f, 184f)
-            lineTo(176f, 224f)
-            close()
-        }
-        canvas.drawPath(sleeve, sleevePaint)
-        val cuffPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#F8FAFC")
-            strokeWidth = 4f
-            strokeCap = Paint.Cap.ROUND
-        }
-        canvas.drawLine(135f, 136f, 192f, 102f, cuffPaint)
-
-        canvas.restore()
+        canvas.drawCircle(tipX, tipY, max(3f, width / 260f), tipGlow)
+        canvas.drawBitmap(handBmp, null, destRect, handBitmapPaint)
     }
 }
 
@@ -874,10 +1314,26 @@ class StoryAnimation(
     val width: Int,
     val height: Int,
     val sceneTotalDurationsUs: List<Long>,
-    val sceneDrawDurationsUs: List<Long>
+    val sceneDrawDurationsUs: List<Long>,
+    sceneSegmentTimings: List<List<TtsSegmentTiming>> = emptyList()
 ) {
-    private val drawings: List<SceneDrawing> = story.scenes.map { WhiteboardSceneBuilder.buildScene(context, it, width, height) }
+    private val drawings: List<SceneDrawing> = story.scenes.mapIndexed { idx, scene ->
+        WhiteboardSceneBuilder.buildScene(context, scene, width, height, story.theme ?: "dot_grid").apply {
+            segmentTimings = sceneSegmentTimings.getOrElse(idx) { emptyList() }
+            spokenDurationUs = sceneDrawDurationsUs.getOrElse(idx) { 0L }
+        }
+    }
+    init {
+        WhiteboardDraw.ensureHandBitmap(context)
+    }
     val totalDurationUs: Long = sceneTotalDurationsUs.sum()
+
+    fun updateSceneSegmentTimings(sceneIdx: Int, timings: List<TtsSegmentTiming>, spokenUs: Long) {
+        drawings.getOrNull(sceneIdx)?.let { d ->
+            d.segmentTimings = timings
+            d.spokenDurationUs = spokenUs
+        }
+    }
 
     fun sceneIndexAt(timeUs: Long): Int {
         var acc = 0L
@@ -889,12 +1345,8 @@ class StoryAnimation(
         return (sceneTotalDurationsUs.size - 1).coerceAtLeast(0)
     }
 
-    fun renderFrame(timeUs: Long, bitmap: Bitmap) {
-        val canvas = Canvas(bitmap)
-        if (drawings.isEmpty()) {
-            canvas.drawColor(WhiteboardSceneBuilder.backgroundColor())
-            return
-        }
+    fun sceneAndProgressAt(timeUs: Long): Pair<Int, Float> {
+        if (drawings.isEmpty()) return 0 to 1f
         var acc = 0L
         var idx = drawings.size - 1
         var localUs = 0L
@@ -908,8 +1360,19 @@ class StoryAnimation(
             acc += d
         }
         val drawUs = sceneDrawDurationsUs.getOrElse(idx) { 1L }.coerceAtLeast(1L)
-        val fastDrawUs = min(drawUs, max(2_200_000L, (drawUs * 0.58f).toLong())).coerceAtMost(5_200_000L)
+        // Pace drawing smoothly across 90% of spoken audio (eliminating 10-14s static freezes!)
+        val fastDrawUs = max(2_200_000L, (drawUs * 0.90f).toLong()).coerceAtMost(drawUs)
         val progress = (localUs.toFloat() / fastDrawUs.toFloat()).coerceIn(0f, 1f)
+        return idx to progress
+    }
+
+    fun renderFrame(timeUs: Long, bitmap: Bitmap) {
+        val canvas = Canvas(bitmap)
+        if (drawings.isEmpty()) {
+            canvas.drawColor(WhiteboardSceneBuilder.backgroundColor())
+            return
+        }
+        val (idx, progress) = sceneAndProgressAt(timeUs)
         WhiteboardDraw.drawScene(canvas, drawings[idx], progress, width, height, drawHand = progress < 1f)
     }
 
