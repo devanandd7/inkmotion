@@ -76,16 +76,6 @@ class MongoSchemaAndLiveTest {
 
         val working = doc["appWorkingStats"] as Document
         assertEquals(3000L, working.getLong("avgGenerationLatencyMs"))
-
-        val profileDoc = MongoLogUploader.buildUserProfileDocument(
-            clerkUserId = "user_test_123",
-            email = "test@example.com",
-            fullName = "Test Creator",
-            installId = "test-install-uuid",
-            deviceModel = "TestDevice"
-        )
-        assertEquals("user_test_123", profileDoc.getString("_id"))
-        assertEquals("android", profileDoc.getString("platform"))
     }
 
     @Test
@@ -130,30 +120,17 @@ class MongoSchemaAndLiveTest {
             val dbName = connStr.database?.takeIf { it.isNotBlank() } ?: MongoLogUploader.DATABASE_NAME
             val db = client.getDatabase(dbName)
             val logsCol = db.getCollection(MongoLogUploader.COLLECTION_MONTHLY_LOGS)
-            val profilesCol = db.getCollection(MongoLogUploader.COLLECTION_USER_PROFILES)
 
             val logDoc = MongoLogUploader.buildMonthlyLogDocument(bucket).apply { put("_id", testId) }
-            val profileDoc = MongoLogUploader.buildUserProfileDocument(
-                clerkUserId = "__schema_probe_user",
-                email = "probe@inkmotion.test",
-                fullName = "Schema Probe",
-                installId = "__schema_probe",
-                deviceModel = "UnitTestRunner"
-            )
 
             logsCol.replaceOne(Document("_id", testId), logDoc, ReplaceOptions().upsert(true))
-            profilesCol.replaceOne(Document("_id", "__schema_probe_user"), profileDoc, ReplaceOptions().upsert(true))
 
             val fetchedLog = logsCol.find(Document("_id", testId)).first()
-            val fetchedProfile = profilesCol.find(Document("_id", "__schema_probe_user")).first()
             assertNotNull("Expected probe doc back from Atlas monthly_logs", fetchedLog)
-            assertNotNull("Expected probe doc back from Atlas user_profiles", fetchedProfile)
             assertEquals(MongoLogUploader.SCHEMA_VERSION, fetchedLog?.getInteger("schemaVersion"))
-            assertEquals("android", fetchedProfile?.getString("platform"))
 
-            // Clean up synthetic test docs so production DB stays clean
+            // Clean up synthetic test doc so production DB stays clean
             logsCol.deleteOne(Document("_id", testId))
-            profilesCol.deleteOne(Document("_id", "__schema_probe_user"))
         }
     }
 }

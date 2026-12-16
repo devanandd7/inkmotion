@@ -134,14 +134,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Intent
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.clerk.api.Clerk
-import com.clerk.api.network.serialization.ClerkResult
-import com.clerk.api.sso.OAuthProvider
-import com.clerk.api.user.User
-import com.clerk.ui.auth.AuthView
-import com.clerk.ui.userbutton.UserButton
+import com.primadex.drawingandstory.auth.InkMotionAuthSheet
+import com.primadex.drawingandstory.auth.InkMotionProfileSheet
+import com.primadex.drawingandstory.auth.SupabaseAuthManager
 import com.primadex.drawingandstory.export.ExportViewModel
 import com.primadex.drawingandstory.export.ItemPreviewRenderer
 import com.primadex.drawingandstory.export.PiperVoice
@@ -161,7 +159,6 @@ import com.primadex.drawingandstory.story.allowedDurationsForModel
 import com.primadex.drawingandstory.story.estimatedStoryDurationUs
 import com.primadex.drawingandstory.story.targetSpecFor
 import com.primadex.drawingandstory.telemetry.InkMotionTelemetry
-import com.primadex.drawingandstory.telemetry.MongoLogUploader
 import com.primadex.drawingandstory.telemetry.MonthlyTelemetryWorker
 import com.primadex.drawingandstory.ui.WhiteboardMiniGame
 import com.primadex.drawingandstory.ui.theme.DrawingAndStoryTheme
@@ -175,9 +172,7 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (BuildConfig.CLERK_PUBLISHABLE_KEY.isNotBlank()) {
-            runCatching { Clerk.attachActivity(this) }
-        }
+        SupabaseAuthManager.handleOAuthRedirect(this, intent)
         enableEdgeToEdge()
         setContent {
             DrawingAndStoryTheme(darkTheme = true) {
@@ -186,11 +181,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        if (BuildConfig.CLERK_PUBLISHABLE_KEY.isNotBlank()) {
-            runCatching { Clerk.attachActivity(this) }
-        }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        SupabaseAuthManager.handleOAuthRedirect(this, intent)
     }
 }
 
@@ -218,6 +212,7 @@ fun InkMotionGeminiApp() {
     var drawerTab by rememberSaveable { mutableStateOf(0) }
     var showPlusSheet by rememberSaveable { mutableStateOf(false) }
     var showAuthSheet by rememberSaveable { mutableStateOf(false) }
+    var showProfileSheet by rememberSaveable { mutableStateOf(false) }
     var inspectStory by remember { mutableStateOf<Story?>(null) }
     var editingEntry by remember { mutableStateOf<ChatEntry?>(null) }
     var editingDraft by remember { mutableStateOf("") }
@@ -226,91 +221,24 @@ fun InkMotionGeminiApp() {
     var inputText by rememberSaveable { mutableStateOf("") }
     var exportingCardId by remember { mutableStateOf<Long?>(null) }
 
-    val clerkConfigured = BuildConfig.CLERK_PUBLISHABLE_KEY.isNotBlank()
-    val clerkInitialized by if (clerkConfigured) {
-        Clerk.isInitialized.collectAsStateWithLifecycle(initialValue = false)
-    } else {
-        remember { mutableStateOf(false) }
-    }
-    val clerkUser: User? by if (clerkConfigured && clerkInitialized) {
-        Clerk.userFlow.collectAsStateWithLifecycle(initialValue = null)
-    } else {
-        remember { mutableStateOf<User?>(null) }
-    }
+    val authState by SupabaseAuthManager.state.collectAsStateWithLifecycle()
+    val signedInUser = authState.user
+    val supabaseConfigured = authState.isConfigured
 
-    LaunchedEffect(clerkInitialized) {
-        if (clerkConfigured && clerkInitialized) {
-            val providersSummary = Clerk.socialProviders.entries.joinToString { (k, v) ->
-                "$k(en=${v.enabled},auth=${v.authenticatable},notSel=${v.notSelectable})"
-            }
-            Log.i(
-                "ClerkDiag",
-                "Clerk ready | social=[$providersSummary] | attrs=${Clerk.enabledFirstFactorAttributes} | phone=${Clerk.isPhoneNumberEnabled} | email=${Clerk.isEmailEnabled} | googleOneTap=${Clerk.isGoogleOneTapEnabled}"
-            )
-        }
-    }
-
-    var lastSyncedClerkUid by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(clerkUser?.id, storyState.pendingQueue.size, storyState.isLoading) {
-        val u = clerkUser
-        val email = u?.emailAddresses?.firstOrNull()?.emailAddress
-        val phone = u?.phoneNumbers?.firstOrNull()?.phoneNumber
-        val fullName = listOfNotNull(u?.firstName, u?.lastName)
-            .joinToString(" ")
-            .trim()
-            .ifBlank { null }
-        val username = u?.username
-        val imageUrl = u?.imageUrl
-        val authMethod = when {
-            u == null -> null
-            !email.isNullOrBlank() && !phone.isNullOrBlank() -> "clerk_email_phone"
-            !phone.isNullOrBlank() -> "phone"
-            !email.isNullOrBlank() -> "email_or_oauth"
-            else -> "clerk"
-        }
-
-        InkMotionTelemetry.updateClerkUser(
-            userId = u?.id,
-            email = email,
-            phoneNumber = phone,
-            fullName = fullName,
-            username = username,
-            imageUrl = imageUrl,
-            authMethod = authMethod
-        )
+    var lastSyncedSupabaseUid by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(signedInUser?.id, storyState.pendingQueue.size, storyState.isLoading) {
+        val u = signedInUser
         if (u != null) {
-            if (lastSyncedClerkUid != u.id) {
-                lastSyncedClerkUid = u.id
-                // Persist signed-in Clerk user immediately into MongoDB user_profiles + WorkManager retry backup
-                MonthlyTelemetryWorker.syncUserProfileNow(
-                    context = context,
-                    clerkUserId = u.id,
-                    email = email,
-                    phoneNumber = phone,
-                    fullName = fullName,
-                    username = username,
-                    imageUrl = imageUrl,
-                    authMethod = authMethod
-                )
-                withContext(Dispatchers.IO) {
-                    MongoLogUploader.upsertUserProfile(
-                        context = context,
-                        clerkUserId = u.id,
-                        email = email,
-                        phoneNumber = phone,
-                        fullName = fullName,
-                        username = username,
-                        imageUrl = imageUrl,
-                        authMethod = authMethod
-                    )
-                }
+            if (lastSyncedSupabaseUid != u.id) {
+                lastSyncedSupabaseUid = u.id
+                SupabaseAuthManager.syncAccountAndWallet(context)
             }
             if (showAuthSheet) showAuthSheet = false
             if (storyState.pendingQueue.isNotEmpty() && !storyState.isLoading) {
                 storyboardVm.flushPendingQueue()
             }
         } else {
-            lastSyncedClerkUid = null
+            lastSyncedSupabaseUid = null
         }
     }
 
@@ -320,7 +248,7 @@ fun InkMotionGeminiApp() {
         retryEntry: ChatEntry? = null,
         convertEntry: ChatEntry? = null
     ) {
-        if (clerkConfigured && clerkUser == null) {
+        if (supabaseConfigured && signedInUser == null) {
             storyboardVm.queuePendingQuery(
                 topicOrScript = prompt,
                 editUserEntryId = editUserEntryId,
@@ -604,18 +532,17 @@ fun InkMotionGeminiApp() {
                     }
                     }
 
-                    // Bottom-pinned User Profile (Clerk Auth)
+                    // Bottom-pinned User Profile (Supabase Auth)
                     HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(vertical = 8.dp))
-                    val signedInUser = clerkUser
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = SurfaceCard,
                         border = BorderStroke(1.dp, BorderSubtle),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = signedInUser == null) {
+                            .clickable {
                                 scope.launch { drawerState.close() }
-                                showAuthSheet = true
+                                if (signedInUser != null) showProfileSheet = true else showAuthSheet = true
                             }
                     ) {
                         Row(
@@ -623,14 +550,28 @@ fun InkMotionGeminiApp() {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (signedInUser != null) {
-                                UserButton()
+                                val initials = (signedInUser.fullName ?: signedInUser.email ?: "IM")
+                                    .trim()
+                                    .split(" ")
+                                    .filter { it.isNotBlank() }
+                                    .take(2)
+                                    .joinToString("") { it.first().uppercaseChar().toString() }
+                                    .ifBlank { "IM" }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = AccentSky.copy(alpha = 0.2f),
+                                    border = BorderStroke(1.dp, AccentSky.copy(alpha = 0.5f)),
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(initials, color = AccentSky, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    val fullName = listOfNotNull(signedInUser.firstName, signedInUser.lastName)
-                                        .joinToString(" ")
-                                        .ifBlank { signedInUser.username ?: "InkMotion Creator" }
-                                    val contactLabel = signedInUser.emailAddresses?.firstOrNull()?.emailAddress
-                                        ?: signedInUser.phoneNumbers.firstOrNull()?.phoneNumber
+                                    val fullName = signedInUser.fullName?.ifBlank { null } ?: "InkMotion Creator"
+                                    val creditsLabel = authState.wallet?.let { "${it.creditsBalance} credits • ${it.planTier}" }
+                                        ?: signedInUser.email
                                         ?: signedInUser.id
                                     Text(
                                         text = fullName,
@@ -641,7 +582,7 @@ fun InkMotionGeminiApp() {
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = contactLabel,
+                                        text = creditsLabel,
                                         color = TextMuted,
                                         fontSize = 11.sp,
                                         maxLines = 1,
@@ -651,8 +592,7 @@ fun InkMotionGeminiApp() {
                                 IconButton(
                                     onClick = {
                                         scope.launch {
-                                            runCatching { Clerk.auth.signOut() }
-                                            InkMotionTelemetry.trackActivity("clerk_signout", "")
+                                            SupabaseAuthManager.signOut()
                                         }
                                     },
                                     modifier = Modifier.size(30.dp)
@@ -682,13 +622,13 @@ fun InkMotionGeminiApp() {
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Sign in / Profile",
+                                        text = "Sign in / Sign up",
                                         color = TextMain,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = if (clerkConfigured) "Tap to sign in with Clerk" else "Guest mode • Connect Clerk",
+                                        text = if (supabaseConfigured) "Sync credits & DeepSeek cloud" else "Guest mode • Setup Supabase",
                                         color = TextMuted,
                                         fontSize = 11.sp,
                                         maxLines = 1,
@@ -733,6 +673,29 @@ fun InkMotionGeminiApp() {
                 )
 
                 Spacer(Modifier.weight(1f))
+
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = SurfacePill,
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .clickable {
+                            if (signedInUser != null) showProfileSheet = true else showAuthSheet = true
+                        }
+                ) {
+                    Text(
+                        text = if (signedInUser != null) {
+                            "${authState.wallet?.creditsBalance ?: 0} cr"
+                        } else {
+                            "Sign In"
+                        },
+                        color = if (signedInUser != null) Color(0xFFFBBF24) else AccentSky,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
 
                 Box {
                     Surface(
@@ -904,7 +867,7 @@ fun InkMotionGeminiApp() {
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (storyState.pendingQueue.isNotEmpty() && clerkConfigured && clerkUser == null) {
+                if (storyState.pendingQueue.isNotEmpty() && supabaseConfigured && signedInUser == null) {
                     val queued = storyState.pendingQueue.first()
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -1458,138 +1421,45 @@ fun InkMotionGeminiApp() {
             }
         }
 
-        // 4.2 CLERK AUTH SHEET
+        // 4.2 SUPABASE AUTH (SIGN IN / SIGN UP) SHEET
         if (showAuthSheet) {
-            var oauthErrorMsg by remember { mutableStateOf<String?>(null) }
-            var oauthLoading by remember { mutableStateOf(false) }
-
             ModalBottomSheet(
                 onDismissRequest = { showAuthSheet = false },
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                 containerColor = SheetBg,
                 contentColor = TextMain
             ) {
-                if (clerkConfigured && clerkInitialized) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        storyState.pendingQueue.firstOrNull()?.let { queued ->
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = Color(0xFF1E3A8A).copy(alpha = 0.35f),
-                                border = BorderStroke(1.dp, AccentSky.copy(alpha = 0.45f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                            ) {
-                                Text(
-                                    text = "Sign in or Sign up to automatically run: \"${queued.text.ifBlank { queued.attachedFileName ?: "Queued Task" }.take(60)}\"",
-                                    color = Color(0xFFE0F2FE),
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                                )
-                            }
-                        }
-
-                        AuthView(
-                            modifier = Modifier.fillMaxWidth(),
-                            isDismissible = true,
-                            onAuthComplete = {
-                                showAuthSheet = false
-                                InkMotionTelemetry.trackActivity("clerk_signin_complete", "")
-                                Toast.makeText(context, "Signed in with Clerk", Toast.LENGTH_SHORT).show()
-                            }
-                        )
-
-                        // Direct Social OAuth fallback buttons if Clerk AuthView didn't display Google/Facebook
-                        val socialMap = Clerk.socialProviders
-                        val showFallbackSocials = !socialMap.containsKey("oauth_google") || !socialMap.containsKey("oauth_facebook")
-                        if (showFallbackSocials) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                oauthErrorMsg?.let { err ->
-                                    Text(err, color = Color(0xFFFCA5A5), fontSize = 11.sp)
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    listOf(
-                                        OAuthProvider.GOOGLE to "Continue with Google",
-                                        OAuthProvider.FACEBOOK to "Facebook"
-                                    ).forEach { (provider, label) ->
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = SurfacePill,
-                                            border = BorderStroke(1.dp, BorderSubtle),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clickable(enabled = !oauthLoading) {
-                                                    oauthLoading = true
-                                                    oauthErrorMsg = null
-                                                    scope.launch {
-                                                        val res = runCatching {
-                                                            Clerk.auth.signInWithOAuth(provider)
-                                                        }.getOrElse { ex ->
-                                                            oauthErrorMsg = ex.message ?: "OAuth failed"
-                                                            null
-                                                        }
-                                                        oauthLoading = false
-                                                        when (res) {
-                                                            is ClerkResult.Success -> {
-                                                                showAuthSheet = false
-                                                                InkMotionTelemetry.trackActivity("clerk_oauth_success", provider.strategy)
-                                                            }
-                                                            is ClerkResult.Failure -> {
-                                                                oauthErrorMsg = "${provider.name}: ${res.error}"
-                                                            }
-                                                            null -> Unit
-                                                        }
-                                                    }
-                                                }
-                                        ) {
-                                            Text(
-                                                text = if (oauthLoading) "Opening..." else label,
-                                                color = TextMain,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                textAlign = TextAlign.Center,
-                                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 16.dp)
-                            .padding(bottom = 28.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text("Clerk Authentication", color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            if (!clerkConfigured) {
-                                "Clerk app_3NWPB5W3MfFnnfslXpQIxPuDQ3a is integrated. Add CLERK_PUBLISHABLE_KEY=pk_test_... to .env and rebuild to enable live Sign-In."
-                            } else {
-                                "Initializing Clerk SDK... Please wait a moment and try again."
-                            },
-                            color = TextMuted,
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp
-                        )
-                    }
+                val queuedPreview = storyState.pendingQueue.firstOrNull()?.let {
+                    it.text.ifBlank { it.attachedFileName ?: "Queued Task" }
                 }
+                InkMotionAuthSheet(
+                    authState = authState,
+                    queuedPromptPreview = queuedPreview,
+                    onDismiss = { showAuthSheet = false },
+                    onAuthenticated = { showAuthSheet = false }
+                )
+            }
+        }
+
+        // 4.3 USER PROFILE & WALLET SHEET
+        if (showProfileSheet && signedInUser != null) {
+            ModalBottomSheet(
+                onDismissRequest = { showProfileSheet = false },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = SheetBg,
+                contentColor = TextMain
+            ) {
+                InkMotionProfileSheet(
+                    user = signedInUser,
+                    wallet = authState.wallet,
+                    onDismiss = { showProfileSheet = false },
+                    onSignOut = {
+                        showProfileSheet = false
+                        scope.launch {
+                            SupabaseAuthManager.signOut()
+                        }
+                    }
+                )
             }
         }
 

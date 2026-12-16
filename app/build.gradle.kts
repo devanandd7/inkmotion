@@ -37,9 +37,10 @@ android {
             return raw.replace("\\", "\\\\").replace("\"", "\\\"")
         }
 
-        val clerkPubKey = envVal("CLERK_PUBLISHABLE_KEY").ifBlank { envVal("PUBLIC_CLERK_PUBLISHABLE_KEY") }
         buildConfigField("String", "DEEPSEEK_API_KEY", "\"${envVal("DEEPSEEK_API_KEY")}\"")
-        buildConfigField("String", "CLERK_PUBLISHABLE_KEY", "\"$clerkPubKey\"")
+        buildConfigField("String", "SUPABASE_URL", "\"${envVal("SUPABASE_URL")}\"")
+        buildConfigField("String", "SUPABASE_ANON_KEY", "\"${envVal("SUPABASE_ANON_KEY")}\"")
+        buildConfigField("String", "INKMOTION_API_BASE_URL", "\"${envVal("INKMOTION_API_BASE_URL")}\"")
         buildConfigField("String", "MONGODB_CLUSTER_INKMOTION_LOG_URL", "\"${envVal("MONGODB_CLUSTER_INKMOTION_LOG_URL")}\"")
     }
 
@@ -96,10 +97,6 @@ dependencies {
     implementation(libs.retrofit.converter.gson)
     implementation(libs.gson)
     implementation("ru.noties:jlatexmath-android:0.2.0")
-
-    // Clerk Auth (Native Android Jetpack Compose)
-    implementation("com.clerk:clerk-android-api:1.5.1")
-    implementation("com.clerk:clerk-android-ui:1.5.1")
 
     // On-device Local LLM (Google AI Edge LiteRT-LM for Gemma 4 E2B)
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")

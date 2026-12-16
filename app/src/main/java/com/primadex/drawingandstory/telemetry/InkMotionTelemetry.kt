@@ -166,7 +166,7 @@ object InkMotionTelemetry {
         }
     }
 
-    fun updateClerkUser(
+    fun updateSignedInUser(
         userId: String?,
         email: String?,
         phoneNumber: String? = null,

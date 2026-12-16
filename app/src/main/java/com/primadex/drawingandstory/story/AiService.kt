@@ -11,7 +11,10 @@ data class AiRequest(
     val temperature: Double = 0.55,
     val stream: Boolean = false,
     @SerializedName("max_tokens") val maxTokens: Int = 2600,
-    @SerializedName("reasoning_effort") val reasoningEffort: String? = null
+    @SerializedName("reasoning_effort") val reasoningEffort: String? = null,
+    @SerializedName("action_type") val actionType: String? = null,
+    @SerializedName("duration_preset") val durationPreset: String? = null,
+    @SerializedName("request_id") val requestId: String? = null
 )
 
 data class Message(
@@ -19,8 +22,16 @@ data class Message(
     val content: String
 )
 
+data class InkMotionMeta(
+    @SerializedName("request_id") val requestId: String? = null,
+    @SerializedName("credits_charged") val creditsCharged: Long? = null,
+    @SerializedName("credits_balance") val creditsBalance: Long? = null,
+    @SerializedName("latency_ms") val latencyMs: Long? = null
+)
+
 data class AiResponse(
-    val choices: List<Choice> = emptyList()
+    val choices: List<Choice> = emptyList(),
+    @SerializedName("inkmotion_meta") val inkMotionMeta: InkMotionMeta? = null
 )
 
 data class Choice(
@@ -30,6 +41,14 @@ data class Choice(
 interface DeepSeekService {
     @POST("v1/chat/completions")
     suspend fun generateStory(
+        @Header("Authorization") authorization: String,
+        @Body request: AiRequest
+    ): AiResponse
+}
+
+interface InkMotionProxyService {
+    @POST("v1/ai/generate")
+    suspend fun generateViaProxy(
         @Header("Authorization") authorization: String,
         @Body request: AiRequest
     ): AiResponse

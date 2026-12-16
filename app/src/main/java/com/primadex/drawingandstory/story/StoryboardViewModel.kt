@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.primadex.drawingandstory.BuildConfig
+import com.primadex.drawingandstory.auth.SupabaseAuthManager
 import com.primadex.drawingandstory.export.PiperVoice
 import com.primadex.drawingandstory.export.TtsLanguage
 import com.primadex.drawingandstory.telemetry.InkMotionTelemetry
@@ -212,6 +213,43 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
         .addConverterFactory(GsonConverterFactory.create())
         .build()
         .create(DeepSeekService::class.java)
+
+    private val proxyService: InkMotionProxyService? by lazy {
+        val raw = BuildConfig.INKMOTION_API_BASE_URL.trim()
+        if (raw.isBlank()) null
+        else {
+            val normalized = if (raw.endsWith("/")) raw else "$raw/"
+            Retrofit.Builder()
+                .baseUrl(normalized)
+                .client(httpClient)
+                .addConverterFactory(GsonConverterFactory.create())
+                .build()
+                .create(InkMotionProxyService::class.java)
+        }
+    }
+
+    private suspend fun executeCloudDeepSeek(request: AiRequest): AiResponse {
+        val proxy = proxyService
+        if (proxy != null) {
+            val user = SupabaseAuthManager.ensureFreshSession()
+                ?: throw IllegalStateException("Please sign in to use Cloud DeepSeek.")
+            val response = withContext(Dispatchers.IO) {
+                proxy.generateViaProxy("Bearer ${user.accessToken}", request)
+            }
+            response.inkMotionMeta?.creditsBalance?.let { bal ->
+                SupabaseAuthManager.updateCreditsLocally(bal)
+            }
+            return response
+        }
+
+        val key = BuildConfig.DEEPSEEK_API_KEY
+        if (key.isBlank()) {
+            throw IllegalStateException("Configure INKMOTION_API_BASE_URL or DEEPSEEK_API_KEY in .env.")
+        }
+        return withContext(Dispatchers.IO) {
+            deepSeekService.generateStory("Bearer $key", request)
+        }
+    }
 
     private fun loadInitialState(): StoryboardState {
         val settings = store.loadSettings()
@@ -854,10 +892,6 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
         return if (modelOpt.id == "gemma4-e2b-local") {
             localLlm.generateText(systemPrompt, userPrompt, temperature = temperature)
         } else {
-            val key = BuildConfig.DEEPSEEK_API_KEY
-            if (key.isBlank()) {
-                throw IllegalStateException("DEEPSEEK_API_KEY missing in .env file. Rebuild after adding it.")
-            }
             val request = AiRequest(
                 model = modelOpt.id,
                 messages = listOf(
@@ -866,11 +900,12 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                 ),
                 temperature = temperature,
                 maxTokens = maxTokens,
-                reasoningEffort = null
+                reasoningEffort = null,
+                actionType = "story",
+                durationPreset = _state.value.selectedDuration.label,
+                requestId = UUID.randomUUID().toString()
             )
-            val response = withContext(Dispatchers.IO) {
-                deepSeekService.generateStory("Bearer $key", request)
-            }
+            val response = executeCloudDeepSeek(request)
             val content = response.choices.firstOrNull()?.message?.content?.trim().orEmpty()
             if (content.isBlank()) {
                 android.util.Log.w("StoryboardVM", "DeepSeek returned empty content for model=${modelOpt.id}")
@@ -1197,10 +1232,6 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                     _state.update { it.copy(loadingStatus = "Chatting with Gemma 4 E2B offline...") }
                     localLlm.generateText(chatSystem, combinedInput, temperature = 0.65)
                 } else {
-                    val key = BuildConfig.DEEPSEEK_API_KEY
-                    if (key.isBlank()) {
-                        throw IllegalStateException("DEEPSEEK_API_KEY missing in .env file.")
-                    }
                     val messages = listOf(Message("system", chatSystem)) +
                         (if (historyMsgs.isNotEmpty() && historyMsgs.last().role == "user") historyMsgs
                         else historyMsgs + Message("user", combinedInput))
@@ -1210,11 +1241,11 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                         messages = messages,
                         temperature = 0.65,
                         maxTokens = 2500,
-                        reasoningEffort = "low"
+                        reasoningEffort = "low",
+                        actionType = "chat",
+                        requestId = UUID.randomUUID().toString()
                     )
-                    val response = withContext(Dispatchers.IO) {
-                        deepSeekService.generateStory("Bearer $key", request)
-                    }
+                    val response = executeCloudDeepSeek(request)
                     response.choices.firstOrNull()?.message?.content?.trim().orEmpty()
                 }
                     .ifBlank { null }
