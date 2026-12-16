@@ -67,6 +67,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Pause
@@ -215,6 +216,7 @@ fun InkMotionGeminiApp() {
     var showAuthSheet by rememberSaveable { mutableStateOf(false) }
     var showProfileSheet by rememberSaveable { mutableStateOf(false) }
     var showSubscriptionSheet by rememberSaveable { mutableStateOf(false) }
+    var manualPaywallMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var inspectStory by remember { mutableStateOf<Story?>(null) }
     var editingEntry by remember { mutableStateOf<ChatEntry?>(null) }
     var editingDraft by remember { mutableStateOf("") }
@@ -226,6 +228,8 @@ fun InkMotionGeminiApp() {
     val authState by SupabaseAuthManager.state.collectAsStateWithLifecycle()
     val signedInUser = authState.user
     val supabaseConfigured = authState.isConfigured
+    val hasDeepSeekAccess = authState.isAdmin ||
+        (authState.wallet?.secondsBalance ?: 0L) >= authState.minVideoChargeSeconds
 
     LaunchedEffect(storyState.paywallReason) {
         if (storyState.paywallReason != null) {
@@ -265,6 +269,11 @@ fun InkMotionGeminiApp() {
             )
             showAuthSheet = true
             Toast.makeText(context, "Sign in / Sign up to run your query automatically", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (storyState.selectedModel != "gemma4-e2b-local" && !hasDeepSeekAccess) {
+            manualPaywallMessage = "DeepSeek Flash is locked. Buy a Pro Video Pack (₹49 / 15m, ₹99 / 35m, ₹149 / 1hr) or switch to free offline Gemma 4 E2B."
+            showSubscriptionSheet = true
             return
         }
         when {
@@ -1071,8 +1080,9 @@ fun InkMotionGeminiApp() {
                             )
                         }
 
-                        // Model Pill inside Input Bar (just like "Neon v" in Screenshot 1!)
+                        // Model Pill inside Input Bar
                         Box {
+                            val isCurrentLocked = currentModel.id != "gemma4-e2b-local" && !hasDeepSeekAccess
                             Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
@@ -1080,9 +1090,19 @@ fun InkMotionGeminiApp() {
                                     .padding(horizontal = 8.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                if (isCurrentLocked) {
+                                    Icon(
+                                        Icons.Rounded.Lock,
+                                        contentDescription = "Subscription required",
+                                        tint = Color(0xFFFBBF24),
+                                        modifier = Modifier
+                                            .size(13.dp)
+                                            .padding(end = 3.dp)
+                                    )
+                                }
                                 Text(
                                     text = currentModel.name,
-                                    color = TextMain,
+                                    color = if (isCurrentLocked) Color(0xFFFBBF24) else TextMain,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium
                                 )
@@ -1095,16 +1115,48 @@ fun InkMotionGeminiApp() {
                                 containerColor = SheetBg
                             ) {
                                 AI_MODELS.forEach { m ->
+                                    val locked = m.id != "gemma4-e2b-local" && !hasDeepSeekAccess
                                     DropdownMenuItem(
                                         text = {
                                             Column {
-                                                Text("${m.name} (${m.badge})", color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                                Text(m.description, color = TextMuted, fontSize = 11.sp)
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    if (locked) {
+                                                        Icon(
+                                                            Icons.Rounded.Lock,
+                                                            contentDescription = "Locked",
+                                                            tint = Color(0xFFFBBF24),
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = "${m.name} (${if (locked) "PRO • LOCKED" else m.badge})",
+                                                        color = if (locked) Color(0xFFFDE68A) else TextMain,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                }
+                                                Text(
+                                                    text = if (locked) {
+                                                        "Requires Pro Video Pack (₹49+) • Free for Admin"
+                                                    } else {
+                                                        m.description
+                                                    },
+                                                    color = TextMuted,
+                                                    fontSize = 11.sp
+                                                )
                                             }
                                         },
                                         onClick = {
-                                            storyboardVm.selectModel(m.id)
                                             showPillModelMenu = false
+                                            if (locked) {
+                                                manualPaywallMessage = "DeepSeek Flash requires a Pro Video Pack (₹49 / 15m, ₹99 / 35m, ₹149 / 1hr). Admin (primadex.online@gmail.com) gets unlimited access."
+                                                showSubscriptionSheet = true
+                                            } else {
+                                                storyboardVm.selectModel(m.id)
+                                            }
                                         }
                                     )
                                 }
@@ -1350,10 +1402,19 @@ fun InkMotionGeminiApp() {
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 AI_MODELS.forEach { m ->
+                                    val locked = m.id != "gemma4-e2b-local" && !hasDeepSeekAccess
                                     SelectableChip(
-                                        label = "${m.name} · ${m.badge}",
+                                        label = if (locked) "🔒 ${m.name} · PRO" else "${m.name} · ${m.badge}",
                                         selected = m.id == storyState.selectedModel,
-                                        onClick = { storyboardVm.selectModel(m.id) }
+                                        onClick = {
+                                            if (locked) {
+                                                showPlusSheet = false
+                                                manualPaywallMessage = "DeepSeek Flash requires a Pro Video Pack (₹49 / 15m, ₹99 / 35m, ₹149 / 1hr). Admin (primadex.online@gmail.com) gets unlimited access."
+                                                showSubscriptionSheet = true
+                                            } else {
+                                                storyboardVm.selectModel(m.id)
+                                            }
+                                        }
                                     )
                                 }
                             }
@@ -1490,6 +1551,7 @@ fun InkMotionGeminiApp() {
             ModalBottomSheet(
                 onDismissRequest = {
                     showSubscriptionSheet = false
+                    manualPaywallMessage = null
                     storyboardVm.clearPaywallReason()
                 },
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -1498,9 +1560,10 @@ fun InkMotionGeminiApp() {
             ) {
                 InkMotionSubscriptionSheet(
                     authState = authState,
-                    paywallReason = storyState.paywallReason,
+                    paywallReason = storyState.paywallReason ?: manualPaywallMessage,
                     onDismiss = {
                         showSubscriptionSheet = false
+                        manualPaywallMessage = null
                         storyboardVm.clearPaywallReason()
                     },
                     onSwitchToFreeLocal = {

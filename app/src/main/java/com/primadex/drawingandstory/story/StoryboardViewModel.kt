@@ -39,14 +39,14 @@ val AI_MODELS = listOf(
     AiModelOption(
         id = "deepseek-flash",
         name = "DeepSeek Flash",
-        description = "Ultra-fast cloud DeepSeek V4.1 Flash for rich structured scripts",
-        badge = "CLOUD"
+        description = "Cloud DeepSeek V4.1 • Requires Pro Video Pack (Free for Admin)",
+        badge = "PRO"
     ),
     AiModelOption(
         id = "gemma4-e2b-local",
         name = "Gemma 4 E2B",
-        description = "Offline on-device LiteRT-LM model (free, private, user-downloaded)",
-        badge = "LOCAL"
+        description = "Offline on-device LiteRT-LM model (always free & unlimited)",
+        badge = "FREE"
     )
 )
 
@@ -178,7 +178,7 @@ data class StoryboardState(
     val isGeneratingVideo: Boolean = true,
     val loadingStatus: String = "",
     val error: String? = null,
-    val selectedModel: String = AI_MODELS.first().id,
+    val selectedModel: String = "gemma4-e2b-local",
     val selectedVoice: PiperVoice = PiperVoice.EN_FEMALE,
     val selectedDuration: DurationPreset = DurationPreset.S180,
     val customDurationMinutes: Int = 5,
@@ -299,7 +299,7 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
         val defaultModel = if (settings.selectedModelId in validIds) {
             settings.selectedModelId
         } else {
-            "deepseek-flash"
+            "gemma4-e2b-local"
         }
         return StoryboardState(
             sessionId = latest?.id ?: UUID.randomUUID().toString(),
@@ -972,14 +972,14 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
             val targetSpec = targetSpecFor(modelOpt.id, effectiveDuration, _state.value.customDurationMinutes)
             var reservedStarted = false
             try {
-                // Pre-flight subscription check on non-admin Cloud DeepSeek
+                // Pre-flight subscription check on non-admin Cloud DeepSeek (even if wallet is null/0s)
                 if (!isLocal && proxyService != null) {
                     val authSt = SupabaseAuthManager.state.value
                     val requiredSec = maxOf(authSt.minVideoChargeSeconds, targetSpec.seconds.toLong())
                     val bal = authSt.wallet?.secondsBalance ?: 0L
-                    if (!authSt.isAdmin && authSt.wallet != null && bal < requiredSec) {
+                    if (!authSt.isAdmin && bal < requiredSec) {
                         throw SubscriptionRequiredException(
-                            "Cloud DeepSeek requires ${requiredSec}s (${(requiredSec + 59) / 60} min) of Pro Video quota. You have ${bal}s. Buy a pack or switch to free offline Gemma 4 E2B."
+                            "Cloud DeepSeek requires ${requiredSec}s (${(requiredSec + 59) / 60} min) of Pro Video quota. You have ${bal}s. Subscribe or switch to free offline Gemma 4 E2B."
                         )
                     }
                 }
@@ -1341,6 +1341,15 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                 """.trimIndent()
 
                 val isLocal = modelOpt.id == "gemma4-e2b-local"
+                if (!isLocal && proxyService != null) {
+                    val authSt = SupabaseAuthManager.state.value
+                    val bal = authSt.wallet?.secondsBalance ?: 0L
+                    if (!authSt.isAdmin && bal < 15L) {
+                        throw SubscriptionRequiredException(
+                            "Cloud DeepSeek chat requires an active Pro Video Pack. Subscribe or switch to free offline Gemma 4 E2B."
+                        )
+                    }
+                }
                 val reply = if (isLocal) {
                     _state.update { it.copy(loadingStatus = "Chatting with Gemma 4 E2B offline...") }
                     localLlm.generateText(chatSystem, combinedInput, temperature = 0.65)
