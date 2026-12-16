@@ -15,8 +15,8 @@ android {
         applicationId = "com.primadex.drawingandstory"
         minSdk = 34
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -69,10 +69,9 @@ android {
             if (signingConfigs.findByName("release") != null) {
                 signingConfig = signingConfigs.getByName("release")
             }
-            optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
-            }
+            // Disabled AGP partial packageScope R8 optimization which caused
+            // IllegalAccessError between kotlin.text and WorkManagerInitializer in release builds.
+            isMinifyEnabled = false
         }
     }
     compileOptions {

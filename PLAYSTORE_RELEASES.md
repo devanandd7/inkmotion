@@ -13,3 +13,10 @@ INSTRUCTIONS FOR FUTURE RELEASES (DO NOT EDIT OR DELETE EXISTING ENTRIES):
 - **Date:** 2026-12-16
 - **Release Notes:**
 Initial internal testing release of InkMotion with offline Gemma 4 E2B, Supabase authentication, cloud DeepSeek AI support, and Google Play Billing integration.
+
+## Release: 1.0.1
+- **Version Code:** `2`
+- **Track:** Internal Testing
+- **Date:** 2026-12-16
+- **Release Notes:**
+Fixed release build startup crash caused by partial R8 package-scope optimization in WorkManagerInitializer.
