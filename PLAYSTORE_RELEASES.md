@@ -27,3 +27,10 @@ Fixed release build startup crash caused by partial R8 package-scope optimizatio
 - **Date:** 2026-12-16
 - **Release Notes:**
 Enforced pre-checkout RevenueCat user ID verification and added dual-layer instant billing verification (/v1/billing/sync) after Google Play purchase.
+
+## Release: 1.0.3
+- **Version Code:** `4`
+- **Track:** Internal Testing
+- **Date:** 2026-12-16
+- **Release Notes:**
+Activated live RevenueCat Android SDK configuration from REVENUECAT_INKMOTION_API_KEY and secured Cloudflare webhook authorization for Google Play Billing.

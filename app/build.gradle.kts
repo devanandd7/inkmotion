@@ -15,8 +15,8 @@ android {
         applicationId = "com.primadex.drawingandstory"
         minSdk = 34
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.0.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -34,8 +34,12 @@ android {
                 }.toMap()
         } else emptyMap()
 
-        fun envVal(name: String): String {
-            val raw = envMap[name] ?: System.getenv(name) ?: ""
+        fun envVal(name: String, vararg aliases: String): String {
+            val raw = envMap[name]
+                ?: aliases.firstNotNullOfOrNull { envMap[it] }
+                ?: System.getenv(name)
+                ?: aliases.firstNotNullOfOrNull { System.getenv(it) }
+                ?: ""
             return raw.replace("\\", "\\\\").replace("\"", "\\\"")
         }
 
@@ -43,7 +47,11 @@ android {
         buildConfigField("String", "SUPABASE_URL", "\"${envVal("SUPABASE_URL")}\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${envVal("SUPABASE_ANON_KEY")}\"")
         buildConfigField("String", "INKMOTION_API_BASE_URL", "\"${envVal("INKMOTION_API_BASE_URL")}\"")
-        buildConfigField("String", "REVENUECAT_ANDROID_API_KEY", "\"${envVal("REVENUECAT_ANDROID_API_KEY")}\"")
+        buildConfigField(
+            "String",
+            "REVENUECAT_ANDROID_API_KEY",
+            "\"${envVal("REVENUECAT_ANDROID_API_KEY", "REVENUECAT_INKMOTION_API_KEY")}\""
+        )
         buildConfigField("String", "MONGODB_CLUSTER_INKMOTION_LOG_URL", "\"${envVal("MONGODB_CLUSTER_INKMOTION_LOG_URL")}\"")
     }
 
