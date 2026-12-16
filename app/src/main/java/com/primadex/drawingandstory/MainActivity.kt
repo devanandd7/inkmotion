@@ -139,6 +139,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.primadex.drawingandstory.auth.InkMotionAuthSheet
 import com.primadex.drawingandstory.auth.InkMotionProfileSheet
+import com.primadex.drawingandstory.auth.InkMotionSubscriptionSheet
 import com.primadex.drawingandstory.auth.SupabaseAuthManager
 import com.primadex.drawingandstory.export.ExportViewModel
 import com.primadex.drawingandstory.export.ItemPreviewRenderer
@@ -213,6 +214,7 @@ fun InkMotionGeminiApp() {
     var showPlusSheet by rememberSaveable { mutableStateOf(false) }
     var showAuthSheet by rememberSaveable { mutableStateOf(false) }
     var showProfileSheet by rememberSaveable { mutableStateOf(false) }
+    var showSubscriptionSheet by rememberSaveable { mutableStateOf(false) }
     var inspectStory by remember { mutableStateOf<Story?>(null) }
     var editingEntry by remember { mutableStateOf<ChatEntry?>(null) }
     var editingDraft by remember { mutableStateOf("") }
@@ -224,6 +226,12 @@ fun InkMotionGeminiApp() {
     val authState by SupabaseAuthManager.state.collectAsStateWithLifecycle()
     val signedInUser = authState.user
     val supabaseConfigured = authState.isConfigured
+
+    LaunchedEffect(storyState.paywallReason) {
+        if (storyState.paywallReason != null) {
+            showSubscriptionSheet = true
+        }
+    }
 
     var lastSyncedSupabaseUid by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(signedInUser?.id, storyState.pendingQueue.size, storyState.isLoading) {
@@ -570,9 +578,11 @@ fun InkMotionGeminiApp() {
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     val fullName = signedInUser.fullName?.ifBlank { null } ?: "InkMotion Creator"
-                                    val creditsLabel = authState.wallet?.let { "${it.creditsBalance} credits • ${it.planTier}" }
-                                        ?: signedInUser.email
-                                        ?: signedInUser.id
+                                    val creditsLabel = when {
+                                        authState.isAdmin -> "Admin Unlimited ∞"
+                                        authState.wallet != null -> "${SupabaseAuthManager.formatDurationDisplay(authState.wallet!!.secondsBalance)} left"
+                                        else -> signedInUser.email ?: signedInUser.id
+                                    }
                                     Text(
                                         text = fullName,
                                         color = TextMain,
@@ -628,7 +638,7 @@ fun InkMotionGeminiApp() {
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = if (supabaseConfigured) "Sync credits & DeepSeek cloud" else "Guest mode • Setup Supabase",
+                                        text = if (supabaseConfigured) "Sync Pro minutes & DeepSeek" else "Guest mode • Setup Supabase",
                                         color = TextMuted,
                                         fontSize = 11.sp,
                                         maxLines = 1,
@@ -681,16 +691,26 @@ fun InkMotionGeminiApp() {
                     modifier = Modifier
                         .padding(end = 6.dp)
                         .clickable {
-                            if (signedInUser != null) showProfileSheet = true else showAuthSheet = true
+                            when {
+                                signedInUser == null -> showAuthSheet = true
+                                authState.isAdmin || (authState.wallet?.secondsBalance ?: 0L) > 0L -> showProfileSheet = true
+                                else -> showSubscriptionSheet = true
+                            }
                         }
                 ) {
                     Text(
-                        text = if (signedInUser != null) {
-                            "${authState.wallet?.creditsBalance ?: 0} cr"
-                        } else {
-                            "Sign In"
+                        text = when {
+                            signedInUser == null -> "Sign In"
+                            authState.isAdmin -> "ADMIN ∞"
+                            (authState.wallet?.secondsBalance ?: 0L) > 0L ->
+                                SupabaseAuthManager.formatDurationDisplay(authState.wallet!!.secondsBalance)
+                            else -> "Pro Plans"
                         },
-                        color = if (signedInUser != null) Color(0xFFFBBF24) else AccentSky,
+                        color = when {
+                            signedInUser == null -> AccentSky
+                            authState.isAdmin || (authState.wallet?.secondsBalance ?: 0L) > 0L -> Color(0xFFFBBF24)
+                            else -> AccentSky
+                        },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -1451,14 +1471,43 @@ fun InkMotionGeminiApp() {
             ) {
                 InkMotionProfileSheet(
                     user = signedInUser,
+                    isAdmin = authState.isAdmin,
                     wallet = authState.wallet,
                     onDismiss = { showProfileSheet = false },
+                    onOpenPlans = { showSubscriptionSheet = true },
                     onSignOut = {
                         showProfileSheet = false
                         scope.launch {
                             SupabaseAuthManager.signOut()
                         }
                     }
+                )
+            }
+        }
+
+        // 4.4 SUBSCRIPTION PLANS & PAYWALL SHEET
+        if (showSubscriptionSheet) {
+            ModalBottomSheet(
+                onDismissRequest = {
+                    showSubscriptionSheet = false
+                    storyboardVm.clearPaywallReason()
+                },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = SheetBg,
+                contentColor = TextMain
+            ) {
+                InkMotionSubscriptionSheet(
+                    authState = authState,
+                    paywallReason = storyState.paywallReason,
+                    onDismiss = {
+                        showSubscriptionSheet = false
+                        storyboardVm.clearPaywallReason()
+                    },
+                    onSwitchToFreeLocal = {
+                        storyboardVm.selectModel("gemma4-e2b-local")
+                        Toast.makeText(context, "Switched to Free Offline Gemma 4 E2B", Toast.LENGTH_SHORT).show()
+                    },
+                    onRequireSignIn = { showAuthSheet = true }
                 )
             }
         }

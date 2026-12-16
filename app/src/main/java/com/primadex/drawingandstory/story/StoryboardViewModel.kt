@@ -189,8 +189,11 @@ data class StoryboardState(
     val attachedFileContent: String? = null,
     val lastTopic: String = "",
     val chatFeed: List<ChatEntry> = emptyList(),
-    val pendingQueue: List<PendingQueryTask> = emptyList()
+    val pendingQueue: List<PendingQueryTask> = emptyList(),
+    val paywallReason: String? = null
 )
+
+class SubscriptionRequiredException(message: String) : IllegalStateException(message)
 
 class StoryboardViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -228,16 +231,31 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun clearPaywallReason() {
+        _state.update { it.copy(paywallReason = null) }
+    }
+
     private suspend fun executeCloudDeepSeek(request: AiRequest): AiResponse {
         val proxy = proxyService
         if (proxy != null) {
             val user = SupabaseAuthManager.ensureFreshSession()
                 ?: throw IllegalStateException("Please sign in to use Cloud DeepSeek.")
-            val response = withContext(Dispatchers.IO) {
-                proxy.generateViaProxy("Bearer ${user.accessToken}", request)
+            val response = try {
+                withContext(Dispatchers.IO) {
+                    proxy.generateViaProxy("Bearer ${user.accessToken}", request)
+                }
+            } catch (httpEx: retrofit2.HttpException) {
+                if (httpEx.code() == 402) {
+                    val rawErr = runCatching { httpEx.response()?.errorBody()?.string() }.getOrNull().orEmpty()
+                    val parsedMsg = runCatching {
+                        org.json.JSONObject(rawErr).optString("error").takeIf { it.isNotBlank() }
+                    }.getOrNull() ?: "Subscription required to use Cloud DeepSeek. Offline Gemma 4 E2B is free."
+                    throw SubscriptionRequiredException(parsedMsg)
+                }
+                throw httpEx
             }
-            response.inkMotionMeta?.creditsBalance?.let { bal ->
-                SupabaseAuthManager.updateCreditsLocally(bal)
+            response.inkMotionMeta?.secondsBalance?.let { bal ->
+                SupabaseAuthManager.updateSecondsLocally(bal)
             }
             return response
         }
@@ -248,6 +266,26 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
         }
         return withContext(Dispatchers.IO) {
             deepSeekService.generateStory("Bearer $key", request)
+        }
+    }
+
+    private suspend fun settleProxyGeneration(
+        generationId: String,
+        status: String,
+        error: String? = null
+    ) {
+        val proxy = proxyService ?: return
+        val user = SupabaseAuthManager.ensureFreshSession() ?: return
+        runCatching {
+            val res = withContext(Dispatchers.IO) {
+                proxy.settleGeneration(
+                    "Bearer ${user.accessToken}",
+                    AiSettleRequest(requestId = generationId, status = status, error = error)
+                )
+            }
+            if (!res.isAdmin) {
+                res.secondsBalance?.let { SupabaseAuthManager.updateSecondsLocally(it) }
+            }
         }
     }
 
@@ -887,7 +925,10 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
         systemPrompt: String,
         userPrompt: String,
         temperature: Double = 0.5,
-        maxTokens: Int = 4500
+        maxTokens: Int = 4500,
+        actionType: String = "story",
+        requestId: String = UUID.randomUUID().toString(),
+        videoSeconds: Int? = null
     ): String {
         return if (modelOpt.id == "gemma4-e2b-local") {
             localLlm.generateText(systemPrompt, userPrompt, temperature = temperature)
@@ -901,9 +942,10 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                 temperature = temperature,
                 maxTokens = maxTokens,
                 reasoningEffort = null,
-                actionType = "story",
+                actionType = actionType,
                 durationPreset = _state.value.selectedDuration.label,
-                requestId = UUID.randomUUID().toString()
+                videoSeconds = videoSeconds,
+                requestId = requestId
             )
             val response = executeCloudDeepSeek(request)
             val content = response.choices.firstOrNull()?.message?.content?.trim().orEmpty()
@@ -924,10 +966,23 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
     ) {
         viewModelScope.launch {
             val startedMs = System.currentTimeMillis()
+            val generationId = UUID.randomUUID().toString()
+            val isLocal = modelOpt.id == "gemma4-e2b-local"
+            val effectiveDuration = coerceDurationForModel(modelOpt.id, duration)
+            val targetSpec = targetSpecFor(modelOpt.id, effectiveDuration, _state.value.customDurationMinutes)
+            var reservedStarted = false
             try {
-                val isLocal = modelOpt.id == "gemma4-e2b-local"
-                val effectiveDuration = coerceDurationForModel(modelOpt.id, duration)
-                val targetSpec = targetSpecFor(modelOpt.id, effectiveDuration, _state.value.customDurationMinutes)
+                // Pre-flight subscription check on non-admin Cloud DeepSeek
+                if (!isLocal && proxyService != null) {
+                    val authSt = SupabaseAuthManager.state.value
+                    val requiredSec = maxOf(authSt.minVideoChargeSeconds, targetSpec.seconds.toLong())
+                    val bal = authSt.wallet?.secondsBalance ?: 0L
+                    if (!authSt.isAdmin && authSt.wallet != null && bal < requiredSec) {
+                        throw SubscriptionRequiredException(
+                            "Cloud DeepSeek requires ${requiredSec}s (${(requiredSec + 59) / 60} min) of Pro Video quota. You have ${bal}s. Buy a pack or switch to free offline Gemma 4 E2B."
+                        )
+                    }
+                }
 
                 // Stage 1: Rs 0 Fact Grounding (Wikipedia REST API; skips for conceptual/motivational)
                 _state.update { it.copy(loadingStatus = "Stage 1/3: Grounding facts...") }
@@ -1025,8 +1080,19 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                         grounded = grounded
                     )
                     var outlineRaw = runCatching {
-                        invokeModelText(modelOpt, outlineSys, outlineUser, temperature = 0.45, maxTokens = 4096)
+                        reservedStarted = true
+                        invokeModelText(
+                            modelOpt = modelOpt,
+                            systemPrompt = outlineSys,
+                            userPrompt = outlineUser,
+                            temperature = 0.45,
+                            maxTokens = 4096,
+                            actionType = "video_outline",
+                            requestId = generationId,
+                            videoSeconds = targetSpec.seconds
+                        )
                     }.onFailure { err ->
+                        if (err is SubscriptionRequiredException) throw err
                         android.util.Log.e("StoryboardVM", "DeepSeek outline pass 1 failed", err)
                         InkMotionTelemetry.trackError("DeepSeekOutline", err.message ?: "outline pass 1 error", err)
                     }.getOrDefault("")
@@ -1037,13 +1103,17 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                         }
                         outlineRaw = runCatching {
                             invokeModelText(
-                                modelOpt,
-                                outlineSys,
-                                "$outlineUser\n\nIMPORTANT: Return ONLY valid raw JSON matching the exact schema.",
+                                modelOpt = modelOpt,
+                                systemPrompt = outlineSys,
+                                userPrompt = "$outlineUser\n\nIMPORTANT: Return ONLY valid raw JSON matching the exact schema.",
                                 temperature = 0.3,
-                                maxTokens = 4096
+                                maxTokens = 4096,
+                                actionType = "video_chapter",
+                                requestId = generationId,
+                                videoSeconds = targetSpec.seconds
                             )
                         }.onFailure { err ->
+                            if (err is SubscriptionRequiredException) throw err
                             android.util.Log.e("StoryboardVM", "DeepSeek outline pass 2 failed", err)
                         }.getOrDefault("")
                         blueprint = StorytellingPipeline.parseOutline(outlineRaw, displayUserText, targetSpec, voice.language)
@@ -1071,8 +1141,18 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                                             blueprint, ch, combinedInput, voice.language, targetSpec, grounded
                                         )
                                         var rawCh = runCatching {
-                                            invokeModelText(modelOpt, chSys, chUser, temperature = 0.5, maxTokens = 8192)
+                                            invokeModelText(
+                                                modelOpt = modelOpt,
+                                                systemPrompt = chSys,
+                                                userPrompt = chUser,
+                                                temperature = 0.5,
+                                                maxTokens = 8192,
+                                                actionType = "video_chapter",
+                                                requestId = generationId,
+                                                videoSeconds = targetSpec.seconds
+                                            )
                                         }.onFailure { err ->
+                                            if (err is SubscriptionRequiredException) throw err
                                             android.util.Log.e("StoryboardVM", "Chapter ${ch.index + 1} failed", err)
                                             InkMotionTelemetry.trackError("DeepSeekChapter", "ch=${ch.index + 1}: ${err.message}", err)
                                         }.getOrDefault("")
@@ -1093,7 +1173,16 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                                                 blueprint, ch, combinedInput, voice.language, targetSpec, grounded, continuationHint = gapHint
                                             )
                                             val retryRaw = runCatching {
-                                                invokeModelText(modelOpt, retrySys, retryUser, temperature = 0.45, maxTokens = 8192)
+                                                invokeModelText(
+                                                    modelOpt = modelOpt,
+                                                    systemPrompt = retrySys,
+                                                    userPrompt = retryUser,
+                                                    temperature = 0.45,
+                                                    maxTokens = 8192,
+                                                    actionType = "video_chapter",
+                                                    requestId = generationId,
+                                                    videoSeconds = targetSpec.seconds
+                                                )
                                             }.getOrDefault("")
                                             val retryParsed = StorytellingPipeline.parseChapterSceneObjectsOrNull(
                                                 raw = retryRaw,
@@ -1134,7 +1223,16 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                             append("- Use smart domain visuals (portrait, map, bioicon, molecule, formula, timeline, icon) wherever appropriate.\n")
                             append("- Output valid JSON only.")
                         }
-                        val raw = invokeModelText(modelOpt, systemPrompt, userPrompt, temperature = 0.5, maxTokens = 12000)
+                        val raw = invokeModelText(
+                            modelOpt = modelOpt,
+                            systemPrompt = systemPrompt,
+                            userPrompt = userPrompt,
+                            temperature = 0.5,
+                            maxTokens = 12000,
+                            actionType = "video_chapter",
+                            requestId = generationId,
+                            videoSeconds = targetSpec.seconds
+                        )
                         if (raw.isEmpty()) throw IllegalStateException("AI returned an empty response.")
                         _state.update { it.copy(loadingStatus = "Resolving SVGs, maps & formulas...") }
                         withContext(Dispatchers.Default) {
@@ -1166,6 +1264,9 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                         chatFeed = nextFeed
                     )
                 }
+                if (!isLocal && reservedStarted) {
+                    settleProxyGeneration(generationId, "success")
+                }
                 recordCreation(displayUserText, modelOpt.name, voice.id, parsed)
                 InkMotionTelemetry.trackWorkingGeneration(
                     isVideo = true,
@@ -1173,8 +1274,20 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                     modelId = modelOpt.id
                 )
                 persistCurrentSession()
+            } catch (subEx: SubscriptionRequiredException) {
+                _state.update { s ->
+                    s.copy(
+                        isLoading = false,
+                        loadingStatus = "",
+                        error = null,
+                        paywallReason = subEx.message ?: "Subscription required for Cloud DeepSeek."
+                    )
+                }
             } catch (e: Exception) {
                 val msg = e.message ?: "Network error while contacting AI endpoint."
+                if (!isLocal && reservedStarted) {
+                    settleProxyGeneration(generationId, "failed", msg)
+                }
                 InkMotionTelemetry.trackError("VideoGeneration:${modelOpt.id}", msg, e)
                 val errorEntry = ChatEntry(
                     isUser = false,
@@ -1277,6 +1390,15 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                     modelId = modelOpt.id
                 )
                 persistCurrentSession()
+            } catch (subEx: SubscriptionRequiredException) {
+                _state.update { s ->
+                    s.copy(
+                        isLoading = false,
+                        loadingStatus = "",
+                        error = null,
+                        paywallReason = subEx.message ?: "Subscription required for Cloud DeepSeek."
+                    )
+                }
             } catch (e: Exception) {
                 val msg = e.message ?: "Network error while contacting AI endpoint."
                 InkMotionTelemetry.trackError("ChatReply:${modelOpt.id}", msg, e)

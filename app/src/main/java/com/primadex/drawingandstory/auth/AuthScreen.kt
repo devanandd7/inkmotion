@@ -135,7 +135,7 @@ fun InkMotionAuthSheet(
                     )
                     Text(
                         text = if (isSignUp) {
-                            "Start with 100 free DeepSeek credits"
+                            "Free offline Gemma 4 E2B • Subscribe for Cloud DeepSeek"
                         } else {
                             "Sign in to sync your InkMotion studio"
                         },
@@ -412,8 +412,10 @@ fun InkMotionAuthSheet(
 @Composable
 fun InkMotionProfileSheet(
     user: SupabaseUser,
+    isAdmin: Boolean,
     wallet: UserWalletInfo?,
     onDismiss: () -> Unit,
+    onOpenPlans: () -> Unit,
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
@@ -475,8 +477,8 @@ fun InkMotionProfileSheet(
                 border = BorderStroke(1.dp, AuthBorder)
             ) {
                 Text(
-                    text = user.authProvider.uppercase(),
-                    color = AuthAccent,
+                    text = if (isAdmin) "ADMIN" else user.authProvider.uppercase(),
+                    color = if (isAdmin) Color(0xFFFBBF24) else AuthAccent,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -484,7 +486,7 @@ fun InkMotionProfileSheet(
             }
         }
 
-        // Wallet & Plan Card
+        // Video Quota & Plan Card
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = AuthBgCard,
@@ -503,15 +505,15 @@ fun InkMotionProfileSheet(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Bolt, contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Cloud AI Credits", color = AuthTextMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Text("DeepSeek Pro Video Quota", color = AuthTextMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = if (wallet?.planTier == "pro_monthly") Color(0xFF064E3B) else Color(0xFF1E293B)
+                        color = if (isAdmin || (wallet?.secondsBalance ?: 0L) > 0L) Color(0xFF064E3B) else Color(0xFF1E293B)
                     ) {
                         Text(
-                            text = (wallet?.planTier ?: "free").replace("_", " ").uppercase(),
-                            color = if (wallet?.planTier == "pro_monthly") Color(0xFF6EE7B7) else AuthAccent,
+                            text = if (isAdmin) "ADMIN FULL ACCESS" else (wallet?.planTier ?: "free").replace("inkmotion_pack_", "").uppercase(),
+                            color = if (isAdmin || (wallet?.secondsBalance ?: 0L) > 0L) Color(0xFF6EE7B7) else AuthAccent,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -524,12 +526,21 @@ fun InkMotionProfileSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Bottom
                 ) {
-                    Text(
-                        text = "${wallet?.creditsBalance ?: 0}",
-                        color = AuthTextMain,
-                        fontSize = 30.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+                    Column {
+                        Text(
+                            text = if (isAdmin) "Unlimited ∞" else SupabaseAuthManager.formatDurationDisplay(wallet?.secondsBalance ?: 0L),
+                            color = AuthTextMain,
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        if (!isAdmin) {
+                            Text(
+                                text = "${wallet?.secondsBalance ?: 0L}s remaining (min 60s / video)",
+                                color = AuthTextMuted,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = {
                             if (!refreshing) {
@@ -544,17 +555,38 @@ fun InkMotionProfileSheet(
                         if (refreshing) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = AuthAccent)
                         } else {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh wallet", tint = AuthAccent)
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh quota", tint = AuthAccent)
                         }
                     }
                 }
 
                 Text(
-                    text = "Offline Gemma 4 E2B is always unlimited & free. Cloud DeepSeek uses credits.",
+                    text = "Offline Gemma 4 E2B is always free & unlimited. Cloud DeepSeek requires a Pro Video Pack (min 60s charged per generation).",
                     color = AuthTextMuted,
                     fontSize = 11.sp,
                     lineHeight = 16.sp
                 )
+
+                if (!isAdmin) {
+                    Button(
+                        onClick = {
+                            onDismiss()
+                            onOpenPlans()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AuthAccent,
+                            contentColor = Color(0xFF04101C)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if ((wallet?.secondsBalance ?: 0L) > 0L) "Add More Pro Minutes" else "Unlock DeepSeek Pro Plans",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
         }
 

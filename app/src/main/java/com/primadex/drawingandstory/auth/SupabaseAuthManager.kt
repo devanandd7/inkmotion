@@ -42,27 +42,65 @@ data class SupabaseUser(
 )
 
 data class UserWalletInfo(
-    val creditsBalance: Long = 0L,
-    val reservedCredits: Long = 0L,
+    val secondsBalance: Long = 0L,
+    val reservedSeconds: Long = 0L,
     val planTier: String = "free",
     val subscriptionStatus: String = "inactive",
     val subscriptionExpiresAt: String? = null
+)
+
+data class SubscriptionPlanOption(
+    val id: String,
+    val name: String,
+    val displayDuration: String,
+    val priceInr: Int,
+    val seconds: Long,
+    val badge: String
+)
+
+val DEFAULT_INKMOTION_PLANS = listOf(
+    SubscriptionPlanOption(
+        id = "inkmotion_pack_15m",
+        name = "Starter 15 Min",
+        displayDuration = "15 Minutes",
+        priceInr = 49,
+        seconds = 900L,
+        badge = "STARTER"
+    ),
+    SubscriptionPlanOption(
+        id = "inkmotion_pack_35m",
+        name = "Creator 35 Min",
+        displayDuration = "35 Minutes",
+        priceInr = 99,
+        seconds = 2100L,
+        badge = "POPULAR"
+    ),
+    SubscriptionPlanOption(
+        id = "inkmotion_pack_60m",
+        name = "Pro 1 Hour",
+        displayDuration = "1 Hour",
+        priceInr = 149,
+        seconds = 3600L,
+        badge = "BEST VALUE"
+    )
 )
 
 data class SupabaseAuthState(
     val isConfigured: Boolean = false,
     val isLoading: Boolean = false,
     val user: SupabaseUser? = null,
+    val isAdmin: Boolean = false,
     val wallet: UserWalletInfo? = null,
+    val plans: List<SubscriptionPlanOption> = DEFAULT_INKMOTION_PLANS,
+    val minVideoChargeSeconds: Long = 60L,
     val error: String? = null,
     val notice: String? = null
 )
 
 /**
- * Lightweight Supabase Auth + Account/Wallet sync manager using OkHttp & PKCE OAuth.
- * - Keeps user account profiles & wallets in Supabase (PostgreSQL).
- * - Routes through `INKMOTION_API_BASE_URL` (Cloudflare Worker) when configured,
- *   or directly via Supabase REST (with user RLS JWT) during local setup.
+ * Lightweight Supabase Auth + Account/Seconds-Quota sync manager using OkHttp & PKCE OAuth.
+ * - Keeps user account profiles, second wallets & plans in Supabase (PostgreSQL).
+ * - Routes through `INKMOTION_API_BASE_URL` (Cloudflare Worker) when configured.
  */
 object SupabaseAuthManager {
 
@@ -96,11 +134,26 @@ object SupabaseAuthManager {
 
     fun currentAccessToken(): String? = _state.value.user?.accessToken
 
+    fun formatDurationDisplay(totalSeconds: Long): String {
+        val s = totalSeconds.coerceAtLeast(0L)
+        if (s == 0L) return "0m"
+        val h = s / 3600L
+        val m = (s % 3600L) / 60L
+        val rem = s % 60L
+        return when {
+            h > 0 && m > 0 -> "${h}h ${m}m"
+            h > 0 -> "${h}h"
+            m > 0 && rem > 0 -> "${m}m ${rem}s"
+            m > 0 -> "${m}m"
+            else -> "${rem}s"
+        }
+    }
+
     fun init(context: Context) {
         appContext = context.applicationContext
         val configured = isConfigured()
         if (!configured) {
-            _state.update { it.copy(isConfigured = false, user = null, wallet = null) }
+            _state.update { it.copy(isConfigured = false, user = null, wallet = null, isAdmin = false) }
             return
         }
 
@@ -108,7 +161,13 @@ object SupabaseAuthManager {
         val raw = prefs.getString(KEY_SESSION_JSON, null)
         val restored = raw?.let { runCatching { gson.fromJson(it, SupabaseUser::class.java) }.getOrNull() }
 
-        _state.update { it.copy(isConfigured = true, user = restored) }
+        _state.update {
+            it.copy(
+                isConfigured = true,
+                user = restored,
+                isAdmin = restored?.email?.equals("primadex.online@gmail.com", ignoreCase = true) == true
+            )
+        }
         if (restored != null) {
             pushTelemetryIdentity(restored)
             scope.launch {
@@ -124,10 +183,10 @@ object SupabaseAuthManager {
         _state.update { it.copy(error = null, notice = null) }
     }
 
-    fun updateCreditsLocally(newBalance: Long) {
+    fun updateSecondsLocally(newBalance: Long) {
         _state.update { st ->
             val currentWallet = st.wallet ?: UserWalletInfo()
-            st.copy(wallet = currentWallet.copy(creditsBalance = newBalance.coerceAtLeast(0L)))
+            st.copy(wallet = currentWallet.copy(secondsBalance = newBalance.coerceAtLeast(0L)))
         }
     }
 
@@ -233,7 +292,6 @@ object SupabaseAuthManager {
                         _state.update { it.copy(isLoading = false, error = null) }
                         true
                     } else {
-                        // Email confirmation is enabled in Supabase project settings
                         _state.update {
                             it.copy(
                                 isLoading = false,
@@ -301,7 +359,6 @@ object SupabaseAuthManager {
             return
         }
 
-        // Implicit fragment fallback (#access_token=...&refresh_token=...)
         val fragment = data.fragment.orEmpty()
         if (fragment.contains("access_token=")) {
             val params = Uri.parse("https://dummy.local/?$fragment")
@@ -463,9 +520,21 @@ object SupabaseAuthManager {
                     val body = resp.body.string()
                     if (resp.isSuccessful) {
                         val root = JsonParser.parseString(body).asJsonObject
-                        val walletObj = root.getAsJsonObject("wallet")
-                        if (walletObj != null) {
-                            _state.update { it.copy(wallet = parseWalletObject(walletObj)) }
+                        val walletObj = root.get("wallet")?.takeIf { it.isJsonObject }?.asJsonObject
+                        val userObj = root.get("user")?.takeIf { it.isJsonObject }?.asJsonObject
+                        val pricingObj = root.get("pricing")?.takeIf { it.isJsonObject }?.asJsonObject
+                        val isAdmin = userObj?.get("is_admin")?.takeIf { !it.isJsonNull }?.asBoolean
+                            ?: (user.email?.equals("primadex.online@gmail.com", ignoreCase = true) == true)
+                        val plans = parsePlans(pricingObj) ?: _state.value.plans
+                        val minSec = pricingObj?.get("min_video_charge_seconds")?.takeIf { !it.isJsonNull }?.asLong ?: 60L
+
+                        _state.update {
+                            it.copy(
+                                isAdmin = isAdmin,
+                                wallet = walletObj?.let { w -> parseWalletObject(w) } ?: it.wallet,
+                                plans = plans,
+                                minVideoChargeSeconds = minSec
+                            )
                         }
                         true
                     } else false
@@ -548,7 +617,7 @@ object SupabaseAuthManager {
             ?.remove(KEY_SESSION_JSON)
             ?.apply()
         InkMotionTelemetry.updateSignedInUser(null, null)
-        _state.update { it.copy(user = null, wallet = null, error = null, notice = null) }
+        _state.update { it.copy(user = null, wallet = null, isAdmin = false, error = null, notice = null) }
     }
 
     private fun persistUser(user: SupabaseUser) {
@@ -557,7 +626,12 @@ object SupabaseAuthManager {
             ?.putString(KEY_SESSION_JSON, gson.toJson(user))
             ?.apply()
         pushTelemetryIdentity(user)
-        _state.update { it.copy(user = user) }
+        _state.update {
+            it.copy(
+                user = user,
+                isAdmin = user.email?.equals("primadex.online@gmail.com", ignoreCase = true) == true
+            )
+        }
     }
 
     private fun pushTelemetryIdentity(user: SupabaseUser) {
@@ -613,13 +687,34 @@ object SupabaseAuthManager {
     }
 
     private fun parseWalletObject(obj: JsonObject): UserWalletInfo {
+        val secondsBal = obj.get("seconds_balance")?.takeIf { !it.isJsonNull }?.asLong
+            ?: obj.get("credits_balance")?.takeIf { !it.isJsonNull }?.asLong
+            ?: 0L
+        val reservedSec = obj.get("reserved_seconds")?.takeIf { !it.isJsonNull }?.asLong ?: 0L
         return UserWalletInfo(
-            creditsBalance = obj.get("credits_balance")?.takeIf { !it.isJsonNull }?.asLong ?: 0L,
-            reservedCredits = obj.get("reserved_credits")?.takeIf { !it.isJsonNull }?.asLong ?: 0L,
+            secondsBalance = secondsBal,
+            reservedSeconds = reservedSec,
             planTier = obj.get("plan_tier")?.takeIf { !it.isJsonNull }?.asString ?: "free",
             subscriptionStatus = obj.get("subscription_status")?.takeIf { !it.isJsonNull }?.asString ?: "inactive",
             subscriptionExpiresAt = obj.get("subscription_expires_at")?.takeIf { !it.isJsonNull }?.asString
         )
+    }
+
+    private fun parsePlans(pricingObj: JsonObject?): List<SubscriptionPlanOption>? {
+        val arr = pricingObj?.get("plans")?.takeIf { it.isJsonArray }?.asJsonArray ?: return null
+        val list = arr.mapNotNull { el ->
+            val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            val id = o.get("id")?.takeIf { !it.isJsonNull }?.asString ?: return@mapNotNull null
+            SubscriptionPlanOption(
+                id = id,
+                name = o.get("name")?.takeIf { !it.isJsonNull }?.asString ?: id,
+                displayDuration = o.get("display_duration")?.takeIf { !it.isJsonNull }?.asString ?: "",
+                priceInr = o.get("price_inr")?.takeIf { !it.isJsonNull }?.asInt ?: 49,
+                seconds = o.get("seconds")?.takeIf { !it.isJsonNull }?.asLong ?: 900L,
+                badge = o.get("badge")?.takeIf { !it.isJsonNull }?.asString ?: ""
+            )
+        }
+        return list.ifEmpty { null }
     }
 
     private fun extractErrorMessage(body: String): String? {
