@@ -8,8 +8,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
@@ -167,7 +165,8 @@ object WhiteboardSceneBuilder {
             strokes = strokes,
             theme = safeTheme,
             camera = scene.camera ?: CameraDirective(),
-            beats = scene.beats ?: emptyList(),
+            // Highlight-beat feature removed: InkMotion V2 style has no moving highlight markers / dimming
+            beats = emptyList(),
             narration = scene.narration
         )
     }
@@ -942,20 +941,6 @@ object WhiteboardDraw {
         return 1f + c3 * (x - 1f).pow(3) + c1 * (x - 1f).pow(2)
     }
 
-    private fun resolveBeatTriggerFraction(
-        beat: MotionBeat,
-        beatIdx: Int,
-        beatCount: Int,
-        drawing: SceneDrawing
-    ): Float = resolveBeatTimingFraction(
-        triggerWord = beat.triggerWord,
-        beatIdx = beatIdx,
-        beatCount = beatCount,
-        narration = drawing.narration,
-        segmentTimings = drawing.segmentTimings,
-        spokenDurationUs = drawing.spokenDurationUs
-    )
-
     fun drawScene(
         canvas: Canvas,
         drawing: SceneDrawing,
@@ -1006,20 +991,6 @@ object WhiteboardDraw {
             safeCy + ((hF / 2f) - safeCy) * camT
         } else {
             (hF / 2f) + (safeCy - (hF / 2f)) * camT
-        }
-
-        // Resolve active sequential highlight beat using exact Piper TTS clause timing
-        var activeHighlightTarget: String? = null
-        var highlightLocalProgress = 0f
-        val beatCount = drawing.beats.size.coerceAtLeast(1)
-        drawing.beats.forEachIndexed { beatIdx, beat ->
-            if (beat.action == "highlight" || beat.anim == "circle_loop") {
-                val trigFrac = resolveBeatTriggerFraction(beat, beatIdx, beatCount, drawing)
-                if (p >= trigFrac) {
-                    activeHighlightTarget = beat.target
-                    highlightLocalProgress = ((p - trigFrac) / 0.28f).coerceIn(0f, 1f)
-                }
-            }
         }
 
         canvas.save()
@@ -1084,13 +1055,8 @@ object WhiteboardDraw {
                 remaining = 0f
             }
 
-            // Focus dimming: NEVER fade counters/stats below full opacity; keep unfocused elements readable (0.78f)
-            val isDimmed = activeHighlightTarget != null &&
-                stroke.counterSpec == null &&
-                stroke.elementId != null &&
-                stroke.elementId != activeHighlightTarget &&
-                !stroke.elementId.contains("hdr")
-            val dimAlphaFactor = if (isDimmed) 0.78f else 1f
+            // Highlight dimming removed — every element stays at full opacity (v2 style)
+            val dimAlphaFactor = 1f
 
             // Apply motion graphics transform per element animation type
             val bCenter = stroke.bounds
@@ -1313,24 +1279,6 @@ object WhiteboardDraw {
                 remaining = 0f
                 stillDrawing = true
                 break
-            }
-        }
-
-        // Active beat highlight: translucent highlighter-marker swipe (no circle/oval)
-        if (activeHighlightTarget != null && highlightLocalProgress > 0f) {
-            drawing.elementBoundsMap[activeHighlightTarget]?.let { tb ->
-                val hlRect = RectF(tb.left - 12f, tb.top - 7f, tb.right + 12f, tb.bottom + 7f)
-                val markerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0xFFFDE047.toInt()
-                    alpha = 124
-                    style = Paint.Style.FILL
-                    xfermode = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
-                }
-                val doneW = hlRect.width() * easeOutCubic(highlightLocalProgress)
-                canvas.save()
-                canvas.clipRect(hlRect.left, hlRect.top - 4f, hlRect.left + doneW, hlRect.bottom + 4f)
-                canvas.drawRoundRect(hlRect, 16f, 16f, markerPaint)
-                canvas.restore()
             }
         }
 
