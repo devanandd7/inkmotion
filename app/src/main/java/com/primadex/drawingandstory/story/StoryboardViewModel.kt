@@ -1178,14 +1178,16 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                                         var parsedCh = StorytellingPipeline.parseChapterSceneObjectsOrNull(
                                             raw = rawCh,
                                             chapter = ch,
-                                            grounded = grounded
+                                            grounded = grounded,
+                                            scenesPerChapter = targetSpec.scenesPerChapter
                                         )
                                         val actualWords = parsedCh?.sumOf { StorytellingPipeline.countWords(it.narration) } ?: 0
                                         if (parsedCh == null || actualWords < minWordsAccept) {
+                                            val wordsPerSceneHint = (wordsPerChapter / targetSpec.scenesPerChapter.coerceAtLeast(1)).coerceAtLeast(18)
                                             val gapHint = if (parsedCh == null) {
-                                                "Previous response failed JSON parsing. Return strict JSON object with 'scenes' array of ${targetSpec.scenesPerChapter} full scenes."
+                                                "Previous response failed JSON parsing. Return strict JSON object with 'scenes' array of ${targetSpec.scenesPerChapter} scenes following the LAYOUT PLAN exactly (InkMotion V2 style: ALL CAPS headline title, short bold captions, bottomText callout, 2-4 crisp spoken sentences per scene)."
                                             } else {
-                                                "Previous narration only had $actualWords words across ${parsedCh.size} scenes, which is too short. Write ALL ${targetSpec.scenesPerChapter} rich detailed scenes totaling ~$wordsPerChapter spoken words (~${targetSpec.wordsPerScene} words per scene)!"
+                                                "Previous narration only had $actualWords words across ${parsedCh.size} scenes, which is too short. Write ALL ${targetSpec.scenesPerChapter} InkMotion V2 scenes following the LAYOUT PLAN exactly, totaling ~$wordsPerChapter spoken words (~$wordsPerSceneHint crisp words per scene, 2-4 short punchy sentences each)."
                                             }
                                             val (retrySys, retryUser) = StorytellingPipeline.buildChapterExpansionPrompts(
                                                 blueprint, ch, combinedInput, voice.language, targetSpec, grounded, continuationHint = gapHint
@@ -1205,7 +1207,8 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                                             val retryParsed = StorytellingPipeline.parseChapterSceneObjectsOrNull(
                                                 raw = retryRaw,
                                                 chapter = ch,
-                                                grounded = grounded
+                                                grounded = grounded,
+                                                scenesPerChapter = targetSpec.scenesPerChapter
                                             )
                                             val retryWords = retryParsed?.sumOf { StorytellingPipeline.countWords(it.narration) } ?: 0
                                             if (retryParsed != null && retryWords > actualWords) {
@@ -1225,7 +1228,8 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                                 chapterJsons = chapterJsons,
                                 grounded = grounded,
                                 language = voice.language,
-                                duration = effectiveDuration
+                                duration = effectiveDuration,
+                                scenesPerChapter = targetSpec.scenesPerChapter
                             )
                         }
                     } else {
@@ -1462,8 +1466,14 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
         }
 
         return """
-            You are an expert educational whiteboard-animation director.
+            You are an expert educational whiteboard-animation director using the InkMotion V2 storyboard style.
             Return STRICT JSON only (no markdown fences, no commentary).
+
+            INKMOTION V2 STYLE:
+            - Each scene: ONE short ALL CAPS headline in "title" (2-5 words), ONE short ALL CAPS "bottomText" takeaway (2-6 words), short 2-4 WORD ALL CAPS captions.
+            - Narration: crisp, punchy, spoken-word sentences (2-4 short sentences per scene). Spell out numbers for TTS ("eighteen sixty-three").
+            - Rotate layouts: "3-col-flow" -> "2-panel" -> "2x2-grid" -> "wide-visual" — NEVER repeat the same layout twice in a row.
+            - End with a "wide-visual" Timeline Recap scene (timeline item + bottomText) and a "2-panel" Your Turn reflection scene (openmoji:thinking-face left, question on right, call-to-action bottomText).
 
             Schema:
             {
@@ -1471,24 +1481,31 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
               "scenes": [
                 {
                   "name": "Scene Short Name",
-                  "layout": "3-col-flow" | "2x2-grid" | "2-panel" | "wide-visual",
-                  "title": "ALL CAPS SCENE HEADING",
+                  "layout": "3-col-flow" | "2-panel" | "2x2-grid" | "wide-visual",
+                  "title": "2-5 WORD ALL CAPS HEADLINE",
                   "titleColor": "#2563EB",
-                  "narration": "Spoken voiceover for this scene.",
-                  "holdSec": 1.0,
-                  "visual": {"type": "map"|"portrait"|"formula"|"timeline"|"molecule"|"bioicon"|"icon", "value": "...", "color": "#2563EB"},
+                  "narration": "2-4 crisp spoken sentences for this scene.",
+                  "holdSec": 0.4,
+                  "visual": {"type": "photo"|"portrait"|"icon"|"map"|"formula"|"timeline"|"molecule"|"bioicon", "value": "...", "label": "short lowercase descriptor"},
                   "steps": [
-                    {"type": "icon"|"portrait"|"map"|"bioicon"|"molecule"|"formula", "icon": "sun", "caption": "1. STEP CAPTION", "color": "#D97706"}
+                    {"type": "icon"|"photo"|"portrait"|"bioicon"|"molecule"|"number", "icon": "sun", "label": "short lowercase descriptor", "caption": "2-4 WORD CAPTION"}
                   ],
                   "cards": [
-                    {"type": "icon"|"bioicon"|"molecule", "icon": "brain", "text": "KEY FACT OR CONCEPT", "color": "#1E293B"}
+                    {"type": "icon"|"photo"|"bioicon"|"molecule", "icon": "brain", "label": "short lowercase descriptor", "text": "2-4 WORD CAPTION"}
                   ],
-                  "bottomText": "OPTIONAL SHORT TAKEAWAY"
+                  "bottomText": "2-6 WORD ALL CAPS TAKEAWAY"
                 }
               ]
             }
 
+            Layout playbook (the app draws arrows, grid lines and all caption/callout/arrow colours automatically — do NOT output colour fields for them):
+            - "3-col-flow": exactly 3 items in "steps" (visual + bold caption each) + "bottomText".
+            - "2x2-grid": exactly 4 items in "cards" (icon + bold caption each), no "bottomText".
+            - "2-panel": "visual" left + ONE step whose "caption" is the right-side callout (max 44 chars) + "bottomText".
+            - "wide-visual": ONE central "visual" (map/timeline/photo/formula/molecule/bioicon) + "bottomText".
+
             Smart Visual Types (choose the most authentic visual for the subject!):
+            - "photo": Real Wikimedia photo (value = clear Wikipedia article title / Commons File: title, e.g. "White House", "Fort Sumter").
             - "portrait": For historical leaders/scientists (value = person full name, e.g. "Abraham Lincoln", "Albert Einstein", "Mahatma Gandhi").
             - "map": For history, geopolitics, geography (value = ISO codes or country names, e.g. "US", "IN", "FR,DE,GB", or "WORLD").
             - "timeline": For historical events & biographies (value = "1809:BORN|1860:PRESIDENT|1863:EMANCIPATION|1865:AMENDMENT", max 4-5 milestones).
@@ -1498,11 +1515,12 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
             - "icon": General multicolor Iconify icons (concrete English nouns like "anatomical heart", "rocket", "sun", "shield", "scale", "book", "chart").
 
             Rules:
-            1. Structure the topic clearly: Hook -> Context/Core Idea -> Step-by-Step Mechanism/Timeline -> Key Facts/Equations -> Summary.
+            1. Structure the topic clearly: Hook -> Context/Core Idea -> Step-by-Step Mechanism/Timeline -> Key Facts/Equations -> Timeline Recap -> Your Turn.
             2. If user supplies a script or uploaded file, preserve every key detail across scenes.
-            3. Use "3-col-flow" (3 items in "steps"), "2x2-grid" (4 items in "cards"), "2-panel" (1-2 items in "steps"), or "wide-visual" (1 central "visual" like a formula, timeline, or map + "bottomText").
-            4. $narrationLangRule
-            5. Calibrate total narration across all scenes to ~${duration.targetWords} words (${duration.minScenes}-${duration.maxScenes} scenes) so final audio+video is between 30s and 180s.
+            3. Use "3-col-flow", "2x2-grid", "2-panel", or "wide-visual" as described above.
+            4. Set ONLY "titleColor" per scene from ["#2563EB", "#DC2626", "#059669", "#7C3AED", "#D97706"] and vary it between scenes. Do NOT output any other colour fields, ids, anim, camera, beats or highlight markers.
+            5. $narrationLangRule
+            6. Calibrate total narration across all scenes to ~${duration.targetWords} words (${duration.minScenes}-${duration.maxScenes} scenes) so final audio+video is between 30s and 180s.
         """.trimIndent()
     }
 
@@ -1521,31 +1539,26 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
         val title = obj.optString("title", topic.take(42)).ifBlank { topic.take(42).ifBlank { "Whiteboard Lesson" } }
         val scenesArr = obj.optJSONArray("scenes") ?: return null
         val parsedScenes = mutableListOf<Scene>()
-        val accentPalette = listOf("#2563EB", "#DC2626", "#059669", "#D97706", "#7C3AED", "#0284C7")
+        val accentPalette = listOf("#2563EB", "#DC2626", "#059669", "#7C3AED", "#D97706")
+        val colCaptionPalette = listOf("#2563EB", "#059669", "#7C3AED")
+        val gridCaptionPalette = listOf("#2563EB", "#059669", "#1E293B", "#DC2626")
+
+        fun v2Text(text: String, placement: String, size: String, style: String, color: String, align: String = "center"): StoryItem =
+            StoryItem(type = "text", text = text, placement = placement, size = size, color = color, style = style, align = align, anim = null)
 
         for (i in 0 until scenesArr.length()) {
             val scObj = scenesArr.optJSONObject(i) ?: continue
             val sceneName = scObj.optString("name", "Scene ${i + 1}").ifBlank { "Scene ${i + 1}" }
             val layout = scObj.optString("layout", "3-col-flow").lowercase().trim()
-            val sceneTitle = scObj.optString("title", sceneName).uppercase().take(44)
-            val titleColor = sanitizeHex(scObj.optString("titleColor", accentPalette[i % accentPalette.size]))
+            val sceneTitle = StorytellingPipeline.safeWordPrefix(scObj.optString("title", sceneName).trim().uppercase(), 38)
+            val titleColor = sanitizeAccentHex(scObj.optString("titleColor", ""), accentPalette[i % accentPalette.size])
             val narration = scObj.optString("narration", "").trim()
-            val holdSec = scObj.optDouble("holdSec", 1.0).toFloat().let { if (it.isNaN()) 1.0f else it.coerceIn(0.8f, 2.5f) }
-            val bottomText = scObj.optString("bottomText", "").trim().uppercase().take(72)
+            val holdSec = scObj.optDouble("holdSec", 0.4).toFloat().let { if (it.isNaN()) 0.4f else it.coerceIn(0.4f, 1.5f) }
+            val bottomText = StorytellingPipeline.safeWordPrefix(scObj.optString("bottomText", "").trim().uppercase(), 48)
 
             val items = mutableListOf<StoryItem>()
             if (sceneTitle.isNotBlank()) {
-                items.add(
-                    StoryItem(
-                        type = "text",
-                        text = sceneTitle,
-                        placement = "top",
-                        size = "lg",
-                        color = titleColor,
-                        style = if (i % 2 == 0) "highlight" else "callout",
-                        align = "center"
-                    )
-                )
+                items.add(v2Text(sceneTitle, "top", "lg", "highlight", titleColor))
             }
 
             val visualObj = scObj.optJSONObject("visual")
@@ -1557,66 +1570,44 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                 layout == "wide-visual" && visualObj != null -> {
                     val vType = sanitizeVisualType(visualObj.optString("type", "icon"))
                     val vVal = visualObj.optString("value", visualObj.optString("icon", topic))
-                    val vCol = sanitizeHex(visualObj.optString("color", titleColor))
-                    if (vType == "portrait" && (vVal.contains("&") || vVal.contains(" vs ", ignoreCase = true) || vVal.contains(" and ", ignoreCase = true))) {
-                        val parts = vVal.split(Regex("\\s*(?:&|\\bvs\\b|\\band\\b)\\s*", RegexOption.IGNORE_CASE))
-                            .map { it.trim() }
-                            .filter { it.isNotEmpty() }
-                        if (parts.size >= 2) {
-                            items.add(buildDomainStoryItem("portrait", parts[0], "left", accentPalette[0]))
-                            items.add(StoryItem(type = "arrow", placement = "center-mid", color = "#64748B"))
-                            items.add(buildDomainStoryItem("portrait", parts[1], "right", accentPalette[2]))
-                        } else {
-                            items.add(buildDomainStoryItem(vType, vVal, "mid-wide", vCol))
-                        }
-                    } else {
-                        items.add(buildDomainStoryItem(vType, vVal, "mid-wide", vCol))
-                    }
+                    items.add(buildDomainStoryItem(vType, vVal, "mid-wide", v2VisualColor(vType), visualObj.optString("label", "")))
                     if (bottomText.isNotEmpty()) {
-                        items.add(StoryItem(type = "text", text = bottomText, placement = "bottom", size = "sm", color = "#334155", style = "callout"))
+                        items.add(v2Text(bottomText, "bottom", "sm", "callout", titleColor))
                     }
                 }
                 layout == "2-panel" && visualObj != null && stepsArr != null && stepsArr.length() > 0 -> {
-                    // When AI provides a main portrait/map/bioicon visual + caption steps, show visual on left and captions on right
+                    // V2 2-panel: visual (left) -> arrow -> right callout (#1E293B md) -> bottom callout (title colour)
                     val vType = sanitizeVisualType(visualObj.optString("type", "icon"))
                     val vVal = visualObj.optString("value", visualObj.optString("icon", topic))
-                    val vCol = sanitizeHex(visualObj.optString("color", titleColor))
-                    items.add(buildDomainStoryItem(vType, vVal, "left", vCol))
-                    val summaryCaps = (0 until minOf(3, stepsArr.length()))
-                        .mapNotNull { stepsArr.optJSONObject(it)?.optString("caption", "")?.trim()?.takeIf { c -> c.isNotEmpty() } }
-                        .joinToString(" • ")
-                        .uppercase()
-                        .take(72)
+                    items.add(buildDomainStoryItem(vType, vVal, "left", v2VisualColor(vType), visualObj.optString("label", "")))
+                    items.add(StoryItem(type = "arrow", placement = "center-mid", color = "#64748B", anim = null))
+                    val summaryCaps = StorytellingPipeline.safeWordPrefix(
+                        (0 until minOf(3, stepsArr.length()))
+                            .mapNotNull { stepsArr.optJSONObject(it)?.optString("caption", "")?.trim()?.takeIf { c -> c.isNotEmpty() } }
+                            .joinToString(" ")
+                            .uppercase(),
+                        48
+                    )
                     if (summaryCaps.isNotEmpty()) {
-                        items.add(StoryItem(type = "text", text = summaryCaps, placement = "right", size = "sm", color = "#1E293B", style = "handwritten", align = "left"))
+                        items.add(v2Text(summaryCaps, "right", "md", "callout", "#1E293B"))
                     }
                     if (bottomText.isNotEmpty()) {
-                        items.add(StoryItem(type = "text", text = bottomText, placement = "bottom", size = "sm", color = "#334155", style = "callout"))
+                        items.add(v2Text(bottomText, "bottom", "sm", "callout", titleColor))
                     }
                 }
                 layout == "2x2-grid" && cardsArr != null && cardsArr.length() > 0 -> {
-                    items.add(StoryItem(type = "grid-dividers"))
+                    items.add(StoryItem(type = "grid-dividers", anim = null))
                     val count = minOf(4, cardsArr.length())
                     for (c in 0 until count) {
                         val card = cardsArr.optJSONObject(c) ?: continue
                         val q = c + 1
                         val cType = sanitizeVisualType(card.optString("type", "icon"))
                         val iconKw = card.optString("icon", card.optString("value", "light bulb")).ifBlank { "light bulb" }
-                        val cardText = card.optString("text", "").trim().uppercase().take(54)
-                        val cardColor = sanitizeHex(card.optString("color", "#1E293B"))
-                        items.add(buildDomainStoryItem(cType, iconKw, "q$q-icon", accentPalette[c % accentPalette.size]))
+                        val cardText = StorytellingPipeline.safeWordPrefix(card.optString("text", "").trim().uppercase(), 28)
+                        val cardColor = gridCaptionPalette[c % gridCaptionPalette.size]
+                        items.add(buildDomainStoryItem(cType, iconKw, "q$q-icon", v2VisualColor(cType), card.optString("label", "")))
                         if (cardText.isNotEmpty()) {
-                            items.add(
-                                StoryItem(
-                                    type = "text",
-                                    text = cardText,
-                                    placement = "q$q-text",
-                                    size = "sm",
-                                    color = cardColor,
-                                    style = if (c % 2 == 0) "handwritten" else "bold",
-                                    align = "left"
-                                )
-                            )
+                            items.add(v2Text(cardText, "q$q-text", "sm", "bold", cardColor, align = "left"))
                         }
                     }
                 }
@@ -1627,28 +1618,19 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                         val colIdx = st + 1
                         val sType = sanitizeVisualType(step.optString("type", "icon"))
                         val iconKw = step.optString("icon", step.optString("value", "gear")).ifBlank { "gear" }
-                        val cap = step.optString("caption", step.optString("text", "")).trim().uppercase().take(42)
-                        val col = sanitizeHex(step.optString("color", accentPalette[st % accentPalette.size]))
-                        items.add(buildDomainStoryItem(sType, iconKw, "c3-$colIdx-icon", col))
+                        val cap = StorytellingPipeline.safeWordPrefix(step.optString("caption", step.optString("text", "")).trim().uppercase(), 26)
+                        val col = colCaptionPalette[st % colCaptionPalette.size]
+                        items.add(buildDomainStoryItem(sType, iconKw, "c3-$colIdx-icon", v2VisualColor(sType), step.optString("label", "")))
                         if (cap.isNotEmpty()) {
-                            items.add(
-                                StoryItem(
-                                    type = "text",
-                                    text = cap,
-                                    placement = "c3-$colIdx-cap",
-                                    size = "sm",
-                                    color = col,
-                                    style = if (st == 1) "handwritten" else "bold",
-                                    align = "center"
-                                )
-                            )
+                            items.add(v2Text(cap, "c3-$colIdx-cap", "sm", "bold", col))
                         }
                         if (st < count - 1) {
-                            items.add(StoryItem(type = "arrow", placement = "c3-arrow-$colIdx", color = "#64748B"))
+                            items.add(StoryItem(type = "arrow", placement = "c3-arrow-$colIdx", color = "#64748B", anim = null))
                         }
                     }
+                    // V2 3-col-flow bottom callout is always slate (#1E293B)
                     if (bottomText.isNotEmpty()) {
-                        items.add(StoryItem(type = "text", text = bottomText, placement = "bottom", size = "sm", color = "#334155", style = "italic"))
+                        items.add(v2Text(bottomText, "bottom", "sm", "callout", "#1E293B"))
                     }
                 }
                 stepsArr != null && stepsArr.length() in 1..2 -> {
@@ -1656,38 +1638,61 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                     val s2 = if (stepsArr.length() > 1) stepsArr.optJSONObject(1) else null
                     val t1 = sanitizeVisualType(s1?.optString("type", "icon") ?: "icon")
                     val v1 = s1?.optString("icon", s1.optString("value", "light bulb")).orEmpty().ifBlank { "light bulb" }
-                    items.add(buildDomainStoryItem(t1, v1, "left", accentPalette[0]))
                     if (s2 != null) {
                         val t2 = sanitizeVisualType(s2.optString("type", "icon"))
                         val v2 = s2.optString("icon", s2.optString("value", "rocket")).ifBlank { "rocket" }
-                        items.add(StoryItem(type = "arrow", placement = "center-mid", color = "#64748B"))
-                        items.add(buildDomainStoryItem(t2, v2, "right", accentPalette[2]))
-                    } else {
-                        val cap1 = s1?.optString("caption", "").orEmpty().uppercase()
-                        if (cap1.isNotEmpty()) {
-                            items.add(StoryItem(type = "text", text = cap1, placement = "right", size = "sm", color = "#1E293B", style = "handwritten"))
+                        items.add(buildDomainStoryItem(t1, v1, "left", v2VisualColor(t1), s1?.optString("label", "").orEmpty()))
+                        items.add(StoryItem(type = "arrow", placement = "center-mid", color = "#64748B", anim = null))
+                        items.add(buildDomainStoryItem(t2, v2, "right", v2VisualColor(t2), s2.optString("label", "")))
+                        val combinedBottom = bottomText.ifEmpty {
+                            StorytellingPipeline.safeWordPrefix(
+                                listOfNotNull(
+                                    s1?.optString("caption", "")?.takeIf { it.isNotBlank() },
+                                    s2.optString("caption", "").takeIf { it.isNotBlank() }
+                                ).joinToString(" • ").uppercase(),
+                                48
+                            )
                         }
-                    }
-                    val combinedBottom = bottomText.ifEmpty {
-                        listOfNotNull(
-                            s1?.optString("caption", "")?.takeIf { it.isNotBlank() },
-                            s2?.optString("caption", "")?.takeIf { it.isNotBlank() }
-                        ).joinToString(" • ").uppercase().take(72)
-                    }
-                    if (combinedBottom.isNotEmpty()) {
-                        items.add(StoryItem(type = "text", text = combinedBottom, placement = "bottom", size = "sm", color = "#334155", style = "italic"))
+                        if (combinedBottom.isNotEmpty()) {
+                            items.add(v2Text(combinedBottom, "bottom", "sm", "callout", titleColor))
+                        }
+                    } else {
+                        items.add(buildDomainStoryItem(t1, v1, "left", v2VisualColor(t1), s1?.optString("label", "").orEmpty()))
+                        items.add(StoryItem(type = "arrow", placement = "center-mid", color = "#64748B", anim = null))
+                        val cap1 = StorytellingPipeline.safeWordPrefix(s1?.optString("caption", "").orEmpty().uppercase(), 48)
+                        if (cap1.isNotEmpty()) {
+                            items.add(v2Text(cap1, "right", "md", "callout", "#1E293B"))
+                        }
+                        val combinedBottom = bottomText.ifEmpty { cap1 }
+                        if (combinedBottom.isNotEmpty()) {
+                            items.add(v2Text(combinedBottom, "bottom", "sm", "callout", titleColor))
+                        }
                     }
                 }
                 legacyItemsArr != null -> parseLegacyItems(legacyItemsArr, items)
                 else -> {
-                    items.add(StoryItem(type = "icon", icon = topic, label = sceneName, placement = "left", color = titleColor))
+                    items.add(StoryItem(type = "icon", icon = topic, label = "", placement = "left", anim = null))
                     if (narration.isNotBlank()) {
-                        items.add(StoryItem(type = "text", text = sceneName.uppercase(), placement = "right", size = "md", color = "#1E293B", style = "handwritten"))
+                        items.add(v2Text(sceneName.uppercase(), "right", "md", "callout", "#1E293B"))
                     }
                 }
             }
 
-            parsedScenes.add(Scene(name = sceneName, layout = layout, holdSec = holdSec, narration = narration, items = items))
+            parsedScenes.add(
+                Scene(
+                    name = sceneName,
+                    layout = layout,
+                    holdSec = holdSec,
+                    narration = narration,
+                    items = items.map { it.toV2CleanItem() },
+                    id = null,
+                    chapterIndex = null,
+                    template = null,
+                    camera = null,
+                    beats = null,
+                    facts = null
+                )
+            )
         }
 
         if (parsedScenes.isEmpty()) return null
@@ -1697,15 +1702,36 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun sanitizeVisualType(raw: String): String {
         val t = raw.lowercase().trim()
-        return if (t in setOf("icon", "portrait", "map", "bioicon", "molecule", "formula", "timeline")) t else "icon"
+        return if (t in setOf("icon", "photo", "portrait", "map", "bioicon", "molecule", "formula", "timeline")) t else "icon"
     }
 
-    private fun buildDomainStoryItem(type: String, value: String, placement: String, color: String): StoryItem {
+    private fun sanitizeAccentHex(raw: String, fallback: String): String {
+        val t = raw.trim().uppercase()
+        return if (t in setOf("#2563EB", "#DC2626", "#059669", "#7C3AED", "#D97706")) t else fallback
+    }
+
+    /** V2 colour rule: icons/photos/portraits have no colour; map & timeline are always #2563EB. */
+    private fun v2VisualColor(type: String): String? = if (type == "map" || type == "timeline") "#2563EB" else null
+
+    private fun buildDomainStoryItem(type: String, value: String, placement: String, color: String?, label: String = ""): StoryItem {
+        val fallbackLabel = when (type) {
+            "portrait", "photo", "map" -> value.trim()
+            else -> value.substringAfter(':').replace('-', ' ').trim()
+        }.take(28)
+        val lbl = label.trim().take(28).ifBlank { fallbackLabel }
         return when (type) {
-            "formula", "timeline", "molecule" -> StoryItem(type = type, text = value, label = value, placement = placement, color = color)
-            else -> StoryItem(type = type, icon = value, label = value, placement = placement, color = color)
+            "formula", "timeline", "molecule" -> StoryItem(type = type, text = value, label = lbl, placement = placement, color = color, anim = null)
+            else -> StoryItem(type = type, icon = value, label = lbl, placement = placement, color = color, anim = null)
         }
     }
+
+    /** Matches the v2 demo JSON: non-text items omit style/align; centred text omits align. */
+    private fun StoryItem.toV2CleanItem(): StoryItem =
+        if (type == "text") {
+            copy(id = null, anim = null, align = if (align == "left") "left" else null)
+        } else {
+            copy(id = null, anim = null, style = null, align = null)
+        }
 
     private fun parseLegacyItems(arr: JSONArray, out: MutableList<StoryItem>) {
         for (j in 0 until arr.length()) {

@@ -197,8 +197,8 @@ object WhiteboardSceneBuilder {
                 placement = item.placement,
                 sizeKey = item.size ?: "md",
                 color = parseColor(item.color, INK),
-                style = item.style,
-                align = item.align,
+                style = item.style ?: "marker",
+                align = item.align ?: "center",
                 width = width,
                 height = height
             )

@@ -45,7 +45,7 @@ data class Scene(
     @SerializedName("narration") val narration: String,
     @SerializedName("items") val items: List<StoryItem> = emptyList(),
     @SerializedName("id") val id: String? = "",
-    @SerializedName("chapter_index") val chapterIndex: Int = -1,
+    @SerializedName("chapter_index") val chapterIndex: Int? = -1,
     @SerializedName("template") val template: String? = "",
     @SerializedName("camera") val camera: CameraDirective? = CameraDirective(),
     @SerializedName("beats") val beats: List<MotionBeat>? = emptyList(),
@@ -58,8 +58,8 @@ data class StoryItem(
     @SerializedName("label") val label: String? = null,
     @SerializedName("placement") val placement: String = "center",
     @SerializedName("text") val text: String? = null,
-    @SerializedName("style") val style: String = "marker", // marker, bold, italic, handwritten, highlight, callout
-    @SerializedName("align") val align: String = "center",
+    @SerializedName("style") val style: String? = "marker", // marker, bold, italic, handwritten, highlight, callout
+    @SerializedName("align") val align: String? = "center",
     @SerializedName("size") val size: String? = null, // xs, sm, md, lg
     @SerializedName("color") val color: String? = null,
     @SerializedName("id") val id: String? = null,

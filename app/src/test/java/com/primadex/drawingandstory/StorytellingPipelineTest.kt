@@ -71,11 +71,12 @@ class StorytellingPipelineTest {
                   "id": "ch2_s1",
                   "name": "Clear Target",
                   "template": "2x2_quadrant",
-                  "layout": "wide-visual",
+                  "layout": "2-panel",
                   "title": "CHOOSE DIRECTION",
                   "narration": "Direction turns small daily effort into compounding progress.",
                   "camera": {"action": "pan_to", "target": "el_dir"},
                   "visual": {"id": "el_dir", "type": "icon", "value": "target", "anim": "top_down_wipe"},
+                  "steps": [{"id": "st1", "type": "icon", "icon": "target", "caption": "AIM HIGH"}],
                   "highlightTarget": "el_dir",
                   "highlightWord": "compounding",
                   "bottomText": "DIRECTION OVER SPEED"
@@ -102,12 +103,76 @@ class StorytellingPipelineTest {
         )
 
         assertEquals("dot_grid", story.theme)
-        assertEquals(listOf("Effort", "Direction", "Feedback"), story.toc)
-        assertTrue(story.scenes.any { it.template == "hook" })
-        assertTrue(story.scenes.any { it.template == "toc_roadmap" && it.id == "toc_intro" })
-        assertTrue(story.scenes.any { it.template == "toc_roadmap" && it.id == "toc_after_ch1" })
-        assertTrue(story.scenes.any { it.template == "visual_recap" })
-        assertTrue(story.scenes.any { it.beats.orEmpty().any { b -> b.anim == "circle_loop" } })
+        // Final story JSON matches v2 top-level keys (no toc/facts clutter; credits kept for attribution)
+        assertEquals(null, story.toc)
+        assertEquals(null, story.facts)
+        assertEquals(listOf("Effort", "Direction", "Feedback"), blueprint.toc)
+        val hook = story.scenes.first()
+        assertEquals("Hook", hook.name)
+        assertEquals("2-panel", hook.layout)
+        val hookTitle = hook.items.first { it.placement == "top" }
+        assertEquals("lg", hookTitle.size)
+        assertEquals("highlight", hookTitle.style)
+        assertEquals("#DC2626", hookTitle.color)
+        assertTrue(hook.items.any { it.type == "number" && it.placement == "left" && it.numberValue == 95000.0 })
+        val hookArrow = hook.items.first { it.type == "arrow" }
+        assertEquals("center-mid", hookArrow.placement)
+        assertEquals("#64748B", hookArrow.color)
+        assertTrue(hook.items.any { it.placement == "right" && it.style == "callout" && it.size == "md" && it.color == "#1E293B" })
+        assertTrue(hook.items.any { it.placement == "bottom" && it.style == "callout" && it.size == "sm" && it.color == "#DC2626" })
+
+        // V2 has no roadmap interruption scenes, no highlight beats, no ids/anim/camera anywhere
+        assertFalse(story.scenes.any { it.name == "Roadmap" })
+        assertTrue(story.scenes.all { it.beats.isNullOrEmpty() })
+        assertTrue(story.scenes.all { it.id == null && it.template == null && it.camera == null })
+        assertTrue(story.scenes.flatMap { it.items }.all { it.id == null && it.anim == null })
+
+        // Chapter 1 scene -> planned 3-col-flow with slate bottom callout and fixed column colours
+        val ch1Scene = story.scenes.first { it.name == "Effort Myth" }
+        assertEquals("3-col-flow", ch1Scene.layout)
+        assertEquals(StorytellingPipeline.v2LayoutPlan(0, 4), listOf("3-col-flow", "2-panel", "3-col-flow", "wide-visual"))
+        assertEquals("#2563EB", ch1Scene.items.first { it.placement == "c3-1-cap" }.color)
+        assertEquals("#1E293B", ch1Scene.items.first { it.placement == "bottom" }.color)
+
+        // Chapter 2 scene (global index 4) -> planned 2-panel
+        val ch2Scene = story.scenes.first { it.name == "Clear Target" }
+        assertEquals("2-panel", ch2Scene.layout)
+        val ch2Left = ch2Scene.items.first { it.placement == "left" }
+        assertEquals("icon", ch2Left.type)
+        assertEquals(null, ch2Left.color)
+        assertEquals("AIM HIGH", ch2Scene.items.first { it.placement == "right" }.text)
+        assertEquals("#1E293B", ch2Scene.items.first { it.placement == "right" }.color)
+        // bottom callout = headline colour (default rotating accent for global index 4 -> amber)
+        assertEquals("#D97706", ch2Scene.items.first { it.placement == "bottom" }.color)
+        assertEquals("#D97706", ch2Scene.items.first { it.placement == "top" }.color)
+
+        // Timeline Recap: QUICK RECAP highlight title + blue timeline + matching bottom callout
+        val recap = story.scenes[story.scenes.size - 2]
+        assertEquals("Timeline Recap", recap.name)
+        assertEquals("wide-visual", recap.layout)
+        assertEquals("#7C3AED", recap.items.first { it.placement == "top" }.color)
+        assertEquals("highlight", recap.items.first { it.placement == "top" }.style)
+        val tl = recap.items.first { it.type == "timeline" }
+        assertEquals("mid-wide", tl.placement)
+        assertEquals("#2563EB", tl.color)
+        assertEquals("#7C3AED", recap.items.first { it.placement == "bottom" }.color)
+        assertEquals("callout", recap.items.first { it.placement == "bottom" }.style)
+
+        // Your Turn: thinking-face icon (label "think", no colour) + arrow + #1E293B md callout + blue bottom
+        val turn = story.scenes.last()
+        assertEquals("Your Turn", turn.name)
+        assertEquals("2-panel", turn.layout)
+        assertEquals("YOUR TURN", turn.items.first { it.placement == "top" }.text)
+        val think = turn.items.first { it.placement == "left" }
+        assertEquals("openmoji:thinking-face", think.icon)
+        assertEquals("think", think.label)
+        assertEquals(null, think.color)
+        val turnRight = turn.items.first { it.placement == "right" }
+        assertEquals("md", turnRight.size)
+        assertEquals("callout", turnRight.style)
+        assertEquals("#1E293B", turnRight.color)
+        assertEquals("#2563EB", turn.items.first { it.placement == "bottom" }.color)
+        assertEquals("#64748B", turn.items.first { it.type == "arrow" }.color)
         assertTrue(story.credits.orEmpty().isNotEmpty())
     }
 
@@ -169,11 +234,24 @@ class StorytellingPipelineTest {
             language = TtsLanguage.ENGLISH
         )
 
-        // Hook (1) + Roadmap (1) + 3*4 Chapter scenes (12) + 2 TOC transitions (2) + Recap (1) = 17 scenes
-        assertEquals(17, story.scenes.size)
-        assertEquals("hook_s1", story.scenes.first().id)
-        assertEquals("toc_roadmap", story.scenes[1].id)
-        assertEquals("visual_recap", story.scenes.last().id)
+        // V2: Hook (1) + 3*4 Chapter scenes (12) + Timeline Recap (1) + Your Turn (1) = 15 scenes
+        assertEquals(15, story.scenes.size)
+        assertEquals("Hook", story.scenes.first().name)
+        assertEquals("2-panel", story.scenes.first().layout)
+        assertEquals("The Cue", story.scenes[1].name)
+        assertEquals("Timeline Recap", story.scenes[story.scenes.size - 2].name)
+        assertEquals("wide-visual", story.scenes[story.scenes.size - 2].layout)
+        assertEquals("Your Turn", story.scenes.last().name)
+        assertTrue(story.scenes.all { sc ->
+            sc.items.firstOrNull { it.placement == "top" }?.let { it.size == "lg" && it.style == "highlight" } == true
+        })
+        // Exact v2 style: no beats, no ids, no anim, no camera
+        assertTrue(story.scenes.all { it.beats.isNullOrEmpty() && it.id == null && it.camera == null && it.template == null })
+        assertTrue(story.scenes.flatMap { it.items }.all { it.id == null && it.anim == null })
+        val think = story.scenes.last().items.first { it.placement == "left" }
+        assertEquals("openmoji:thinking-face", think.icon)
+        assertEquals("think", think.label)
+        assertEquals(null, think.color)
         assertTrue(story.credits.orEmpty().any { it.license == "MIT" && it.asset.contains("Fluent Emoji") })
         assertTrue(story.scenes.any { sc -> sc.items.any { it.icon?.startsWith("fluent-emoji-flat:") == true } })
     }
@@ -302,7 +380,7 @@ class StorytellingPipelineTest {
                 {
                   "title": "CHAMPARAN 1917",
                   "narration": "Farmers suffered under forced indigo farming, so Gandhi launched Champaran Satyagraha and forced peaceful reform.",
-                  "visual": {"id": "v2", "type": "icon", "value": "satyagraha"},
+                  "visual": {"id": "v2", "type": "portrait", "value": "leader"},
                   "steps": [
                     {"id": "s1", "type": "icon", "icon": "unity", "caption": "PEACEFUL PROTEST"},
                     {"id": "s2", "type": "number", "caption": "CHAMPARAN YEAR", "numberValue": 1917}
@@ -336,24 +414,51 @@ class StorytellingPipelineTest {
         val scenes = StorytellingPipeline.parseChapterSceneObjectsOrNull(chapterJson, chapter, grounded = grounded)!!
         assertEquals(4, scenes.size)
 
-        // Scene 0 -> hero_bullets reusing verified portrait + 3 bullets + multi-beat
-        assertEquals("hero_bullets", scenes[0].layout)
-        assertTrue(scenes[0].items.any { it.type == "portrait" && it.placement == "hero-left" })
-        assertTrue(scenes[0].items.any { it.placement == "bullet-1" })
-        assertTrue(scenes[0].items.any { it.placement == "bullet-3" })
-        assertTrue(scenes[0].beats.orEmpty().size >= 3)
+        // No highlight beats, ids, anim or camera anywhere (exact v2 style)
+        assertTrue(scenes.all { it.beats.isNullOrEmpty() && it.id == null && it.camera == null && it.template == null })
+        assertTrue(scenes.flatMap { it.items }.all { it.id == null && it.anim == null })
 
-        // Scene 1 -> cause_effect with connecting arrow in center-mid
-        assertEquals("cause_effect", scenes[1].layout)
-        assertTrue(scenes[1].items.any { it.type == "arrow" && it.placement == "center-mid" })
+        // V2 rotation plan: scene 0 -> 3-col-flow with 3 columns, 2 arrows, fixed column colours + slate callout bottom
+        assertEquals("3-col-flow", scenes[0].layout)
+        val s0Title = scenes[0].items.first { it.placement == "top" }
+        assertEquals("EARLY LIFE", s0Title.text)
+        assertEquals("lg", s0Title.size)
+        assertEquals("highlight", s0Title.style)
+        assertEquals("#2563EB", s0Title.color)
+        assertTrue(scenes[0].items.any { it.placement == "c3-1-icon" && it.type == "number" && it.color == "#2563EB" })
+        assertTrue(scenes[0].items.any { it.placement == "c3-1-cap" && it.style == "bold" && it.size == "sm" && it.color == "#2563EB" })
+        assertTrue(scenes[0].items.any { it.placement == "c3-2-icon" && it.icon == "law" && it.color == null })
+        assertTrue(scenes[0].items.any { it.placement == "c3-2-cap" && it.color == "#059669" })
+        assertTrue(scenes[0].items.any { it.placement == "c3-3-cap" && it.color == "#7C3AED" })
+        assertTrue(scenes[0].items.any { it.type == "arrow" && it.placement == "c3-arrow-1" && it.color == "#64748B" })
+        assertTrue(scenes[0].items.any { it.type == "arrow" && it.placement == "c3-arrow-2" && it.color == "#64748B" })
+        assertTrue(scenes[0].items.any { it.placement == "bottom" && it.style == "callout" && it.size == "sm" && it.color == "#1E293B" })
 
-        // Scene 2 -> map_route with right milestone slots
-        assertEquals("map_route", scenes[2].layout)
-        assertTrue(scenes[2].items.any { it.type == "map" && it.placement == "left" })
-        assertTrue(scenes[2].items.any { it.placement == "top-right" })
+        // Scene 1 -> 2-panel reusing verified hero portrait on the left + arrow + right callout (#1E293B md) + bottom callout (title colour)
+        assertEquals("2-panel", scenes[1].layout)
+        val s1Left = scenes[1].items.first { it.placement == "left" }
+        assertEquals("portrait", s1Left.type)
+        assertEquals("Mahatma Gandhi", s1Left.icon)
+        assertEquals("Mahatma Gandhi", s1Left.label)
+        assertEquals(null, s1Left.color)
+        assertTrue(scenes[1].items.any { it.type == "arrow" && it.placement == "center-mid" && it.color == "#64748B" })
+        assertTrue(scenes[1].items.any { it.placement == "right" && it.text == "PEACEFUL PROTEST" && it.style == "callout" && it.size == "md" && it.color == "#1E293B" })
+        assertTrue(scenes[1].items.any { it.placement == "bottom" && it.text == "CHAMPARAN YEAR" && it.style == "callout" && it.color == "#DC2626" })
+        assertEquals("#DC2626", scenes[1].items.first { it.placement == "top" }.color)
 
-        // Scene 3 -> timeline_flow
-        assertEquals("timeline_flow", scenes[3].layout)
+        // Scene 2 -> map visual forces wide-visual with large mid-wide map coloured #2563EB
+        assertEquals("wide-visual", scenes[2].layout)
+        val s2Map = scenes[2].items.first { it.type == "map" }
+        assertEquals("mid-wide", s2Map.placement)
+        assertEquals("#2563EB", s2Map.color)
+        assertTrue(scenes[2].items.any { it.placement == "bottom" && it.style == "callout" && it.color == "#059669" })
+
+        // Scene 3 -> timeline visual forces wide-visual with large mid-wide timeline coloured #2563EB
+        assertEquals("wide-visual", scenes[3].layout)
+        val s3Tl = scenes[3].items.first { it.type == "timeline" }
+        assertEquals("mid-wide", s3Tl.placement)
+        assertEquals("#2563EB", s3Tl.color)
+        assertTrue(scenes[3].items.any { it.placement == "bottom" && it.style == "callout" && it.color == "#7C3AED" })
     }
 
     @Test
@@ -388,7 +493,345 @@ class StorytellingPipelineTest {
         // Duplicate/out-of-frame placements reflowed so no non-mid-wide collision remains on 'right'
         assertEquals(1, fixedScene.items.count { it.placement == "right" })
         assertFalse(fixedScene.items.any { it.placement == "nonexistent-slot" })
-        // Long narration must receive anti-freeze highlight beats so freeze gap <= 4s
-        assertTrue("Expected >= 3 anti-freeze beats, got ${fixedScene.beats.orEmpty().size}", fixedScene.beats.orEmpty().size >= 3)
+        // V2 style: validator must NOT inject highlight beats (no yellow marker swipe over anything)
+        assertTrue("Expected zero beats, got ${fixedScene.beats.orEmpty().size}", fixedScene.beats.orEmpty().isEmpty())
+    }
+
+    @Test
+    fun v2LincolnStyleOutlineAndFourLayoutRotationCompileCorrectly() {
+        val outlineJson = """
+            {
+              "title": "Abraham Lincoln: Saving the Union",
+              "format": "standard",
+              "theme": "dot_grid",
+              "hookTitle": "A Nation Breaking Apart",
+              "hookNarration": "A country is tearing itself apart. The man chosen to save it had barely one year of school. How did he do it?",
+              "hookIcon": "openmoji:thinking-face",
+              "hookPanelText": "One Year of School",
+              "hookBottomText": "How Did He Save It?",
+              "hookColor": "#DC2626",
+              "toc": ["Roots", "War", "Freedom"],
+              "chapters": [
+                {"title": "Roots", "template": "3-col-flow", "visualType": "photo", "takeaway": "curiosity built his future"},
+                {"title": "War", "template": "wide-visual", "visualType": "photo", "takeaway": "he led the war"},
+                {"title": "Freedom", "template": "2x2-grid", "visualType": "icon", "takeaway": "slavery ended"}
+              ],
+              "recapNarration": "Elected in eighteen sixty. War in eighteen sixty-one. Freedom in eighteen sixty-three.",
+              "recapTimeline": "1860:ELECTED|1861:WAR|1863:EMANCIPATION|1865:ABOLITION",
+              "recapTakeaway": "His Work Outlived Him",
+              "recapColor": "#7C3AED",
+              "endingQuestion": "When people around you are divided, what is one thing you could do to bring them together?",
+              "turnPrompt": "What could you do to unite people?",
+              "turnTakeaway": "Share Your Answer",
+              "turnColor": "#2563EB"
+            }
+        """.trimIndent()
+        val blueprint = StorytellingPipeline.parseOutline(outlineJson, "Abraham Lincoln", DurationPreset.S180, TtsLanguage.ENGLISH)
+        assertNotNull(blueprint)
+        blueprint!!
+        assertEquals("A NATION BREAKING APART", blueprint.hookTitle)
+        assertEquals("ONE YEAR OF SCHOOL", blueprint.hookPanelText)
+        assertEquals("HOW DID HE SAVE IT?", blueprint.hookBottomText)
+        assertEquals("#DC2626", blueprint.hookColor)
+        assertEquals("CURIOSITY BUILT HIS FUTURE", blueprint.chapters[0].takeaway)
+        assertEquals("3-col-flow", blueprint.chapters[0].template)
+        assertEquals("1860:ELECTED|1861:WAR|1863:EMANCIPATION|1865:ABOLITION", blueprint.recapTimeline)
+        assertEquals("WHAT COULD YOU DO TO UNITE PEOPLE?", blueprint.turnPrompt)
+        // Frequency-matched to the Lincoln v2 demo and never repeats a layout twice in a row
+        assertEquals(listOf("3-col-flow", "2-panel", "3-col-flow", "wide-visual"), StorytellingPipeline.v2LayoutPlan(0, 4))
+        val plan24 = (0 until 6).flatMap { ch -> StorytellingPipeline.v2LayoutPlan(ch, 4) }
+        assertTrue(plan24.zipWithNext().none { (a, b) -> a == b })
+
+        val chapter = blueprint.chapters[0]
+        val chapterJson = """
+            {
+              "scenes": [
+                {
+                  "name": "Log Cabin Roots", "layout": "3-col-flow",
+                  "title": "Humble Beginnings", "titleColor": "#2563EB",
+                  "narration": "Abraham Lincoln was born in eighteen oh nine, in a log cabin in Kentucky. He borrowed books, taught himself, and became a lawyer.",
+                  "steps": [
+                    {"type": "icon", "icon": "openmoji:hut", "label": "log cabin", "caption": "Born 1809", "color": "#D97706"},
+                    {"type": "icon", "icon": "openmoji:open-book", "label": "books", "caption": "Self-Taught", "color": "#D97706"},
+                    {"type": "photo", "icon": "United States Capitol", "label": "capitol", "caption": "Lawyer", "color": "#D97706"}
+                  ],
+                  "bottomText": "Curiosity Built His Future", "bottomColor": "#DC2626"
+                },
+                {
+                  "name": "Divided Nation", "layout": "2-panel",
+                  "title": "A Nation Divided", "titleColor": "#DC2626",
+                  "narration": "By eighteen sixty, America was bitterly divided over slavery. The biggest fight was this: should slavery spread west?",
+                  "visual": {"type": "portrait", "value": "Abraham Lincoln", "label": "Abraham Lincoln"},
+                  "steps": [{"type": "icon", "icon": "x", "caption": "Should Slavery Spread West?"}],
+                  "bottomText": "A Nation Torn In Two",
+                  "beats": [{"triggerWord": "slavery", "target": "el1"}]
+                },
+                {
+                  "name": "War Begins", "layout": "3-col-flow",
+                  "title": "The First Shots", "titleColor": "#DC2626",
+                  "narration": "Lincoln took office in March eighteen sixty-one. In April, Confederate guns fired on Fort Sumter.",
+                  "steps": [
+                    {"type": "photo", "icon": "United States Capitol", "label": "inauguration", "caption": "March: In Office"},
+                    {"type": "photo", "icon": "Fort Sumter", "label": "Fort Sumter", "caption": "April: Attack"},
+                    {"type": "icon", "icon": "openmoji:crossed-swords", "label": "war", "caption": "Civil War"}
+                  ],
+                  "bottomText": "11 States In The Confederacy"
+                },
+                {
+                  "name": "Gettysburg Battle", "layout": "wide-visual",
+                  "title": "Gettysburg", "titleColor": "#DC2626",
+                  "narration": "In July eighteen sixty-three, three days of fighting at Gettysburg left about fifty thousand casualties.",
+                  "visual": {"type": "photo", "value": "Battle of Gettysburg", "label": "Battle of Gettysburg"},
+                  "bottomText": "About 50,000 Casualties"
+                }
+              ]
+            }
+        """.trimIndent()
+        val grounded = GroundedBrief("Abraham Lincoln", true)
+        val scenes = StorytellingPipeline.parseChapterSceneObjectsOrNull(
+            chapterJson,
+            chapter,
+            grounded = grounded,
+            scenesPerChapter = 4
+        )!!
+        assertEquals(4, scenes.size)
+        assertEquals(listOf("3-col-flow", "2-panel", "3-col-flow", "wide-visual"), scenes.map { it.layout })
+        // Exact v2 style: zero beats/ids/anim/camera anywhere (so nothing is highlighted)
+        assertTrue(scenes.all { it.beats.isNullOrEmpty() && it.id == null && it.camera == null && it.template == null })
+        assertTrue(scenes.flatMap { it.items }.all { it.id == null && it.anim == null })
+
+        // Scene 0 — 3-col-flow: AI step/bottom colours ignored → fixed column colours + slate bottom callout
+        val s0 = scenes[0]
+        val s0Title = s0.items.first { it.placement == "top" }
+        assertEquals("HUMBLE BEGINNINGS", s0Title.text)
+        assertEquals("lg", s0Title.size)
+        assertEquals("highlight", s0Title.style)
+        assertEquals("#2563EB", s0Title.color)
+        val c1 = s0.items.first { it.placement == "c3-1-icon" }
+        assertEquals("icon", c1.type)
+        assertEquals("openmoji:hut", c1.icon)
+        assertEquals("log cabin", c1.label)
+        assertEquals(null, c1.color)
+        assertEquals("#2563EB", s0.items.first { it.placement == "c3-1-cap" }.color)
+        assertEquals("#059669", s0.items.first { it.placement == "c3-2-cap" }.color)
+        assertEquals(null, s0.items.first { it.placement == "c3-2-icon" }.color)
+        val photoStep = s0.items.first { it.placement == "c3-3-icon" }
+        assertEquals("photo", photoStep.type)
+        assertEquals("United States Capitol", photoStep.icon)
+        assertEquals("capitol", photoStep.label)
+        assertEquals(null, photoStep.color)
+        val c3Cap = s0.items.first { it.placement == "c3-3-cap" }
+        assertEquals("LAWYER", c3Cap.text)
+        assertEquals("#7C3AED", c3Cap.color)
+        assertEquals("bold", c3Cap.style)
+        assertEquals("sm", c3Cap.size)
+        assertEquals("#64748B", s0.items.first { it.placement == "c3-arrow-1" }.color)
+        assertEquals("#64748B", s0.items.first { it.placement == "c3-arrow-2" }.color)
+        val s0Bottom = s0.items.first { it.placement == "bottom" }
+        assertEquals("CURIOSITY BUILT HIS FUTURE", s0Bottom.text)
+        assertEquals("callout", s0Bottom.style)
+        assertEquals("sm", s0Bottom.size)
+        assertEquals("#1E293B", s0Bottom.color)
+        assertEquals(0.4f, s0.holdSec, 0.001f)
+
+        // Scene 1 — 2-panel: portrait left (no colour) -> arrow -> right callout (#1E293B md) -> bottom callout (title colour)
+        val s1 = scenes[1]
+        val s1Left = s1.items.first { it.placement == "left" }
+        assertEquals("portrait", s1Left.type)
+        assertEquals("Abraham Lincoln", s1Left.icon)
+        assertEquals("Abraham Lincoln", s1Left.label)
+        assertEquals(null, s1Left.color)
+        val s1Arrow = s1.items.first { it.type == "arrow" }
+        assertEquals("center-mid", s1Arrow.placement)
+        assertEquals("#64748B", s1Arrow.color)
+        val s1Right = s1.items.first { it.placement == "right" }
+        assertEquals("SHOULD SLAVERY SPREAD WEST?", s1Right.text)
+        assertEquals("callout", s1Right.style)
+        assertEquals("md", s1Right.size)
+        assertEquals("#1E293B", s1Right.color)
+        val s1Bottom = s1.items.first { it.placement == "bottom" }
+        assertEquals("A NATION TORN IN TWO", s1Bottom.text)
+        assertEquals("sm", s1Bottom.size)
+        assertEquals("callout", s1Bottom.style)
+        assertEquals("#DC2626", s1Bottom.color)
+
+        // Scene 2 — 3-col-flow with real photos + icon, labels preserved, slate bottom
+        val s2 = scenes[2]
+        val ph1 = s2.items.first { it.placement == "c3-1-icon" }
+        assertEquals("photo", ph1.type)
+        assertEquals("inauguration", ph1.label)
+        assertEquals(null, ph1.color)
+        val ph2 = s2.items.first { it.placement == "c3-2-icon" }
+        assertEquals("photo", ph2.type)
+        assertEquals("Fort Sumter", ph2.icon)
+        assertEquals("Fort Sumter", ph2.label)
+        assertEquals("war", s2.items.first { it.placement == "c3-3-icon" }.label)
+        assertEquals("#1E293B", s2.items.first { it.placement == "bottom" }.color)
+
+        // Scene 3 — wide-visual: big mid-wide photo with NO colour + bottom callout in title colour
+        val s3 = scenes[3]
+        val widePhoto = s3.items.first { it.placement == "mid-wide" }
+        assertEquals("photo", widePhoto.type)
+        assertEquals("Battle of Gettysburg", widePhoto.icon)
+        assertEquals(null, widePhoto.color)
+        assertEquals("#DC2626", s3.items.first { it.placement == "bottom" }.color)
+
+        // 2x2-grid appears at global index 6 (chapter 1, scene 2) with fixed quadrant colours and no bottom
+        val chapter2 = chapter.copy(index = 1)
+        val gridJson = """
+            {"scenes":[
+              {"name": "Placeholder A", "layout": "2-panel", "title": "A", "narration": "Short narration one.", "visual": {"type": "icon", "value": "book"}, "steps": [{"caption": "ONE"}]},
+              {"name": "Placeholder B", "layout": "3-col-flow", "title": "B", "narration": "Short narration two.", "steps": [{"type": "icon", "icon": "book", "caption": "X"}]},
+              {"name": "War Leadership", "layout": "2x2-grid", "title": "How He Led The War", "titleColor": "#D97706",
+               "narration": "Lincoln followed battles through the telegraph. He ordered a naval blockade and relied on railroads.",
+               "steps": [
+                 {"type": "icon", "icon": "openmoji:high-voltage", "label": "telegraph", "caption": "Telegraph Updates", "color": "#16A34A"},
+                 {"type": "icon", "icon": "openmoji:ship", "label": "blockade", "caption": "Naval Blockade"},
+                 {"type": "icon", "icon": "openmoji:locomotive", "label": "railroads", "caption": "Rail Supply Lines"},
+                 {"type": "icon", "icon": "openmoji:military-medal", "label": "Grant", "caption": "Grant In Command"}
+               ],
+               "bottomText": "Should Be Ignored"}
+            ]}
+        """.trimIndent()
+        val ch2Scenes = StorytellingPipeline.parseChapterSceneObjectsOrNull(gridJson, chapter2, grounded = grounded, scenesPerChapter = 4)!!
+        assertEquals(listOf("2-panel", "3-col-flow", "2x2-grid"), ch2Scenes.map { it.layout })
+        val grid = ch2Scenes[2]
+        val dividers = grid.items.first { it.type == "grid-dividers" }
+        assertEquals(null, dividers.color)
+        assertEquals(null, dividers.anim)
+        assertTrue(grid.items.none { it.placement == "bottom" })
+        val q1 = grid.items.first { it.placement == "q1-text" }
+        assertEquals("TELEGRAPH UPDATES", q1.text)
+        assertEquals("bold", q1.style)
+        assertEquals("sm", q1.size)
+        assertEquals("left", q1.align)
+        assertEquals("#2563EB", q1.color)
+        assertEquals("#059669", grid.items.first { it.placement == "q2-text" }.color)
+        assertEquals("#1E293B", grid.items.first { it.placement == "q3-text" }.color)
+        assertEquals("#DC2626", grid.items.first { it.placement == "q4-text" }.color)
+        assertEquals(4, grid.items.count { it.placement.startsWith("q") && it.placement.endsWith("-icon") })
+        assertTrue(grid.items.filter { it.placement.endsWith("-icon") }.all { it.color == null })
+        assertEquals("Grant", grid.items.first { it.placement == "q4-icon" }.label)
+        assertEquals("#D97706", grid.items.first { it.placement == "top" }.color)
+
+        // Timeline big visual forces wide-visual and uses the demo's #2563EB timeline colour
+        val forcedJson = """
+            {"scenes":[{
+              "title": "Road To Freedom", "titleColor": "#7C3AED",
+              "narration": "Born in eighteen sixty-nine, Gandhi led the Dandi march in nineteen thirty and India became free in nineteen forty-seven.",
+              "visual": {"type": "timeline", "value": "1869:BIRTH|1930:DANDI|1947:FREEDOM"}
+            }]}
+        """.trimIndent()
+        val forced = StorytellingPipeline.parseChapterSceneObjectsOrNull(forcedJson, chapter, grounded = grounded, scenesPerChapter = 4)!!
+        assertEquals("wide-visual", forced[0].layout)
+        val forcedTl = forced[0].items.first { it.type == "timeline" }
+        assertEquals("mid-wide", forcedTl.placement)
+        assertEquals("#2563EB", forcedTl.color)
+        val forcedBottom = forced[0].items.first { it.placement == "bottom" }
+        assertEquals("callout", forcedBottom.style)
+        assertEquals("#7C3AED", forcedBottom.color)
+        assertEquals("CURIOSITY BUILT HIS FUTURE", forcedBottom.text)
+    }
+
+    @Test
+    fun compiledStorySerializesExactlyInLincolnV2Shape() {
+        val outlineJson = """
+            {
+              "title": "Abraham Lincoln: Saving the Union",
+              "format": "standard", "theme": "dot_grid",
+              "hookTitle": "A Nation Breaking Apart",
+              "hookNarration": "A country is tearing itself apart. The man chosen to save it had barely one year of school. How did he do it?",
+              "hookIcon": "lightbulb", "hookPanelText": "One Year of School", "hookBottomText": "How Did He Save It?",
+              "hookColor": "#DC2626",
+              "toc": ["Roots", "War", "Freedom"],
+              "chapters": [
+                {"title": "Roots", "template": "3-col-flow", "visualType": "icon", "takeaway": "curiosity built his future"},
+                {"title": "War", "template": "wide-visual", "visualType": "photo", "takeaway": "he led the war"},
+                {"title": "Freedom", "template": "2x2-grid", "visualType": "icon", "takeaway": "slavery ended"}
+              ],
+              "recapNarration": "Elected in eighteen sixty. War in eighteen sixty-one. Freedom in eighteen sixty-three.",
+              "recapTimeline": "1860:ELECTED|1861:WAR|1863:EMANCIPATION|1865:ABOLITION",
+              "recapTakeaway": "His Work Outlived Him", "recapColor": "#7C3AED",
+              "endingQuestion": "When people around you are divided, what is one thing you could do to bring them together?",
+              "turnPrompt": "What could you do to unite people?", "turnTakeaway": "Share Your Answer", "turnColor": "#2563EB",
+              "hookStatValue": 0
+            }
+        """.trimIndent()
+        val chapterJson = """
+            {"scenes":[
+              {"name":"Log Cabin Roots","layout":"3-col-flow","title":"Humble Beginnings","titleColor":"#2563EB",
+               "narration":"Abraham Lincoln was born in eighteen oh nine, in a log cabin in Kentucky. He borrowed books and became a lawyer.",
+               "steps":[
+                 {"type":"icon","icon":"openmoji:hut","label":"log cabin","caption":"Born 1809"},
+                 {"type":"icon","icon":"openmoji:open-book","label":"books","caption":"Self-Taught"},
+                 {"type":"icon","icon":"openmoji:balance-scale","label":"law","caption":"Lawyer"}
+               ],
+               "bottomText":"Curiosity Built His Future"},
+              {"name":"Divided Nation","layout":"2-panel","title":"A Nation Divided","titleColor":"#DC2626",
+               "narration":"By eighteen sixty, America was bitterly divided over slavery. Should slavery spread west?",
+               "visual":{"type":"portrait","value":"Abraham Lincoln","label":"Abraham Lincoln"},
+               "steps":[{"type":"icon","icon":"x","caption":"Should Slavery Spread West?"}],
+               "bottomText":"A Nation Torn In Two"},
+              {"name":"Gettysburg","layout":"wide-visual","title":"Gettysburg","titleColor":"#DC2626",
+               "narration":"In July eighteen sixty-three, three days of fighting left about fifty thousand casualties.",
+               "visual":{"type":"photo","value":"Battle of Gettysburg","label":"Battle of Gettysburg"},
+               "bottomText":"About 50,000 Casualties"}
+            ]}
+        """.trimIndent()
+        val blueprint = StorytellingPipeline.parseOutline(outlineJson, "Abraham Lincoln", DurationPreset.S180, TtsLanguage.ENGLISH)!!
+        val grounded = GroundedBrief("Abraham Lincoln", true)
+        val story = StorytellingPipeline.compileMultiStageStory(
+            blueprint = blueprint,
+            chapterJsons = listOf(chapterJson, "", ""),
+            grounded = grounded,
+            language = TtsLanguage.ENGLISH,
+            duration = DurationPreset.S180,
+            scenesPerChapter = 4
+        )
+        val jsonStr = com.google.gson.Gson().toJson(story)
+        val root = com.google.gson.JsonParser.parseString(jsonStr).asJsonObject
+        // Top-level keys match v2 (+ credits for image attribution)
+        assertEquals(setOf("title", "languageCode", "format", "theme", "scenes", "credits"), root.keySet())
+        assertFalse(jsonStr.contains("beats"))
+        assertFalse(jsonStr.contains("highlightWord"))
+        assertFalse(jsonStr.contains("circle_loop"))
+
+        val allowedSceneKeys = setOf("name", "layout", "holdSec", "narration", "items")
+        val allowedItemKeys = setOf("type", "text", "placement", "size", "color", "style", "icon", "label", "align")
+        val allowedColors = setOf("#64748B", "#2563EB", "#1E293B", "#7C3AED", "#DC2626", "#059669", "#D97706")
+        val scenesArr = root.getAsJsonArray("scenes")
+        // Hook (1) + ch1 (3 scenes from JSON) + ch2/ch3 fallback (1 each) + Timeline Recap + Your Turn = 8
+        assertEquals(1 + 3 + 1 + 1 + 2, scenesArr.size())
+        for (scEl in scenesArr) {
+            val sc = scEl.asJsonObject
+            assertEquals("Unexpected scene keys: ${sc.keySet()}", allowedSceneKeys, sc.keySet())
+            for (itEl in sc.getAsJsonArray("items")) {
+                val it = itEl.asJsonObject
+                assertTrue("Unexpected item keys: ${it.keySet()}", allowedItemKeys.containsAll(it.keySet()))
+                val type = it.get("type").asString
+                if (type == "text") {
+                    assertTrue(it.has("style"))
+                    if (it.has("align")) assertEquals("left", it.get("align").asString)
+                } else {
+                    assertFalse(it.has("style"))
+                    assertFalse(it.has("align"))
+                    assertFalse(it.has("size"))
+                }
+                if (it.has("color")) {
+                    assertTrue("Unexpected colour ${it.get("color").asString}", it.get("color").asString in allowedColors)
+                }
+                if (type == "icon" || type == "photo" || type == "portrait") {
+                    assertFalse("Visuals must have no colour: $it", it.has("color"))
+                }
+            }
+        }
+        // Recap and Your Turn structure identical to v2 demo
+        val recap = scenesArr[scenesArr.size() - 2].asJsonObject
+        assertEquals("Timeline Recap", recap.get("name").asString)
+        assertEquals("wide-visual", recap.get("layout").asString)
+        val turn = scenesArr[scenesArr.size() - 1].asJsonObject
+        assertEquals("Your Turn", turn.get("name").asString)
+        assertEquals("2-panel", turn.get("layout").asString)
+        assertEquals("think", turn.getAsJsonArray("items")[1].asJsonObject.get("label").asString)
     }
 }
