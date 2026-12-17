@@ -1,0 +1,612 @@
+{
+  "title": "Abraham Lincoln: Saving the Union",
+  "languageCode": "en",
+  "format": "standard",
+  "theme": "dot_grid",
+  "scenes": [
+    {
+      "name": "Hook",
+      "layout": "2-panel",
+      "holdSec": 0.4,
+      "narration": "He had barely one year of school. Yet he led his country through its deadliest war. How did he do it?",
+      "items": [
+        {
+          "type": "text",
+          "text": "ONE YEAR OF SCHOOL",
+          "placement": "top",
+          "size": "lg",
+          "color": "#DC2626",
+          "style": "highlight"
+        },
+        {
+          "type": "portrait",
+          "icon": "Abraham Lincoln",
+          "label": "Abraham Lincoln",
+          "placement": "left"
+        },
+        {
+          "type": "arrow",
+          "placement": "center-mid",
+          "color": "#64748B"
+        },
+        {
+          "type": "text",
+          "text": "LED A NATION AT WAR",
+          "placement": "right",
+          "size": "md",
+          "color": "#1E293B",
+          "style": "callout"
+        },
+        {
+          "type": "text",
+          "text": "HOW DID HE DO IT?",
+          "placement": "bottom",
+          "size": "sm",
+          "color": "#DC2626",
+          "style": "callout"
+        }
+      ]
+    },
+    {
+      "name": "Log Cabin Roots",
+      "layout": "3-col-flow",
+      "holdSec": 0.4,
+      "narration": "Abraham Lincoln was born in eighteen oh nine, in a log cabin in Kentucky. He taught himself by reading borrowed books, and later became a lawyer.",
+      "items": [
+        {
+          "type": "text",
+          "text": "HUMBLE BEGINNINGS",
+          "placement": "top",
+          "size": "lg",
+          "color": "#2563EB",
+          "style": "highlight"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:hut",
+          "label": "log cabin",
+          "placement": "c3-1-icon"
+        },
+        {
+          "type": "text",
+          "text": "BORN 1809",
+          "placement": "c3-1-cap",
+          "size": "sm",
+          "color": "#2563EB",
+          "style": "bold"
+        },
+        {
+          "type": "arrow",
+          "placement": "c3-arrow-1",
+          "color": "#64748B"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:open-book",
+          "label": "books",
+          "placement": "c3-2-icon"
+        },
+        {
+          "type": "text",
+          "text": "SELF-TAUGHT",
+          "placement": "c3-2-cap",
+          "size": "sm",
+          "color": "#059669",
+          "style": "bold"
+        },
+        {
+          "type": "arrow",
+          "placement": "c3-arrow-2",
+          "color": "#64748B"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:balance-scale",
+          "label": "law",
+          "placement": "c3-3-icon"
+        },
+        {
+          "type": "text",
+          "text": "BECAME A LAWYER",
+          "placement": "c3-3-cap",
+          "size": "sm",
+          "color": "#7C3AED",
+          "style": "bold"
+        },
+        {
+          "type": "text",
+          "text": "KENTUCKY TO THE COURTROOM",
+          "placement": "bottom",
+          "size": "sm",
+          "color": "#1E293B",
+          "style": "callout"
+        }
+      ]
+    },
+    {
+      "name": "Divided Nation",
+      "layout": "wide-visual",
+      "holdSec": 0.4,
+      "narration": "By eighteen sixty, America was bitterly divided over slavery, especially over whether it should spread into new western territories.",
+      "items": [
+        {
+          "type": "text",
+          "text": "A NATION DIVIDED",
+          "placement": "top",
+          "size": "lg",
+          "color": "#DC2626",
+          "style": "highlight"
+        },
+        {
+          "type": "map",
+          "icon": "US",
+          "label": "United States",
+          "placement": "mid-wide",
+          "color": "#2563EB"
+        },
+        {
+          "type": "text",
+          "text": "SHOULD SLAVERY SPREAD WEST?",
+          "placement": "bottom",
+          "size": "sm",
+          "color": "#DC2626",
+          "style": "callout"
+        }
+      ]
+    },
+    {
+      "name": "Election and Secession",
+      "layout": "3-col-flow",
+      "holdSec": 0.4,
+      "narration": "Lincoln won the election of eighteen sixty. Southern states began to leave the Union, and in April eighteen sixty-one, war broke out.",
+      "items": [
+        {
+          "type": "text",
+          "text": "ELECTION TO WAR",
+          "placement": "top",
+          "size": "lg",
+          "color": "#2563EB",
+          "style": "highlight"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:ballot-box-with-ballot",
+          "label": "election",
+          "placement": "c3-1-icon"
+        },
+        {
+          "type": "text",
+          "text": "ELECTED 1860",
+          "placement": "c3-1-cap",
+          "size": "sm",
+          "color": "#2563EB",
+          "style": "bold"
+        },
+        {
+          "type": "arrow",
+          "placement": "c3-arrow-1",
+          "color": "#64748B"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:broken-heart",
+          "label": "split",
+          "placement": "c3-2-icon"
+        },
+        {
+          "type": "text",
+          "text": "STATES SECEDE",
+          "placement": "c3-2-cap",
+          "size": "sm",
+          "color": "#059669",
+          "style": "bold"
+        },
+        {
+          "type": "arrow",
+          "placement": "c3-arrow-2",
+          "color": "#64748B"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:crossed-swords",
+          "label": "war",
+          "placement": "c3-3-icon"
+        },
+        {
+          "type": "text",
+          "text": "WAR IN 1861",
+          "placement": "c3-3-cap",
+          "size": "sm",
+          "color": "#7C3AED",
+          "style": "bold"
+        },
+        {
+          "type": "text",
+          "text": "11 STATES JOINED THE CONFEDERACY",
+          "placement": "bottom",
+          "size": "sm",
+          "color": "#1E293B",
+          "style": "callout"
+        }
+      ]
+    },
+    {
+      "name": "War Leadership",
+      "layout": "2x2-grid",
+      "holdSec": 0.4,
+      "narration": "Lincoln followed the war closely by telegraph. He ordered a naval blockade, relied on railroads, and in eighteen sixty-four put General Grant in command of all Union armies.",
+      "items": [
+        {
+          "type": "text",
+          "text": "HOW HE LED THE WAR",
+          "placement": "top",
+          "size": "lg",
+          "color": "#D97706",
+          "style": "highlight"
+        },
+        {
+          "type": "grid-dividers"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:high-voltage",
+          "label": "telegraph",
+          "placement": "q1-icon"
+        },
+        {
+          "type": "text",
+          "text": "TELEGRAPH UPDATES",
+          "placement": "q1-text",
+          "size": "sm",
+          "color": "#2563EB",
+          "style": "bold",
+          "align": "left"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:ship",
+          "label": "blockade",
+          "placement": "q2-icon"
+        },
+        {
+          "type": "text",
+          "text": "NAVAL BLOCKADE",
+          "placement": "q2-text",
+          "size": "sm",
+          "color": "#059669",
+          "style": "bold",
+          "align": "left"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:locomotive",
+          "label": "railroads",
+          "placement": "q3-icon"
+        },
+        {
+          "type": "text",
+          "text": "RAIL TRANSPORT",
+          "placement": "q3-text",
+          "size": "sm",
+          "color": "#1E293B",
+          "style": "bold",
+          "align": "left"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:military-medal",
+          "label": "Grant",
+          "placement": "q4-icon"
+        },
+        {
+          "type": "text",
+          "text": "GRANT TAKES COMMAND",
+          "placement": "q4-text",
+          "size": "sm",
+          "color": "#DC2626",
+          "style": "bold",
+          "align": "left"
+        }
+      ]
+    },
+    {
+      "name": "Emancipation",
+      "layout": "3-col-flow",
+      "holdSec": 0.4,
+      "narration": "On January first, eighteen sixty-three, Lincoln issued the Emancipation Proclamation. It declared enslaved people in rebel states free, and allowed Black men to serve in the Union forces.",
+      "items": [
+        {
+          "type": "text",
+          "text": "EMANCIPATION, 1863",
+          "placement": "top",
+          "size": "lg",
+          "color": "#059669",
+          "style": "highlight"
+        },
+        {
+          "type": "photo",
+          "icon": "Emancipation Proclamation",
+          "label": "the proclamation",
+          "placement": "c3-1-icon"
+        },
+        {
+          "type": "text",
+          "text": "SIGNED JANUARY 1",
+          "placement": "c3-1-cap",
+          "size": "sm",
+          "color": "#2563EB",
+          "style": "bold"
+        },
+        {
+          "type": "arrow",
+          "placement": "c3-arrow-1",
+          "color": "#64748B"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:broken-chain",
+          "label": "freedom",
+          "placement": "c3-2-icon"
+        },
+        {
+          "type": "text",
+          "text": "FREEDOM IN REBEL STATES",
+          "placement": "c3-2-cap",
+          "size": "sm",
+          "color": "#059669",
+          "style": "bold"
+        },
+        {
+          "type": "arrow",
+          "placement": "c3-arrow-2",
+          "color": "#64748B"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:military-helmet",
+          "label": "soldiers",
+          "placement": "c3-3-icon"
+        },
+        {
+          "type": "text",
+          "text": "BLACK SOLDIERS JOIN",
+          "placement": "c3-3-cap",
+          "size": "sm",
+          "color": "#7C3AED",
+          "style": "bold"
+        },
+        {
+          "type": "text",
+          "text": "IT DID NOT END SLAVERY EVERYWHERE",
+          "placement": "bottom",
+          "size": "sm",
+          "color": "#1E293B",
+          "style": "callout"
+        }
+      ]
+    },
+    {
+      "name": "Gettysburg",
+      "layout": "2-panel",
+      "holdSec": 0.4,
+      "narration": "That November, at Gettysburg, Lincoln spoke for about two minutes. He hoped that government of the people, by the people, for the people, shall not perish from the earth.",
+      "items": [
+        {
+          "type": "text",
+          "text": "THE GETTYSBURG ADDRESS",
+          "placement": "top",
+          "size": "lg",
+          "color": "#2563EB",
+          "style": "highlight"
+        },
+        {
+          "type": "portrait",
+          "icon": "Abraham Lincoln",
+          "label": "Lincoln",
+          "placement": "left"
+        },
+        {
+          "type": "text",
+          "text": "OF THE PEOPLE, BY THE PEOPLE, FOR THE PEOPLE",
+          "placement": "right",
+          "size": "md",
+          "color": "#1E293B",
+          "style": "callout"
+        },
+        {
+          "type": "text",
+          "text": "ABOUT 272 WORDS",
+          "placement": "bottom",
+          "size": "sm",
+          "color": "#64748B",
+          "style": "callout"
+        }
+      ]
+    },
+    {
+      "name": "Thirteenth Amendment",
+      "layout": "3-col-flow",
+      "holdSec": 0.4,
+      "narration": "Lincoln pushed for the Thirteenth Amendment, and Congress passed it in January eighteen sixty-five. The states ratified it that December, after his death, ending slavery across the nation.",
+      "items": [
+        {
+          "type": "text",
+          "text": "ENDING SLAVERY",
+          "placement": "top",
+          "size": "lg",
+          "color": "#059669",
+          "style": "highlight"
+        },
+        {
+          "type": "photo",
+          "icon": "United States Capitol",
+          "label": "US Capitol",
+          "placement": "c3-1-icon"
+        },
+        {
+          "type": "text",
+          "text": "CONGRESS: JANUARY",
+          "placement": "c3-1-cap",
+          "size": "sm",
+          "color": "#2563EB",
+          "style": "bold"
+        },
+        {
+          "type": "arrow",
+          "placement": "c3-arrow-1",
+          "color": "#64748B"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:scroll",
+          "label": "amendment",
+          "placement": "c3-2-icon"
+        },
+        {
+          "type": "text",
+          "text": "13TH AMENDMENT",
+          "placement": "c3-2-cap",
+          "size": "sm",
+          "color": "#059669",
+          "style": "bold"
+        },
+        {
+          "type": "arrow",
+          "placement": "c3-arrow-2",
+          "color": "#64748B"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:check-mark-button",
+          "label": "ratified",
+          "placement": "c3-3-icon"
+        },
+        {
+          "type": "text",
+          "text": "RATIFIED: DECEMBER",
+          "placement": "c3-3-cap",
+          "size": "sm",
+          "color": "#7C3AED",
+          "style": "bold"
+        },
+        {
+          "type": "text",
+          "text": "1865: SLAVERY ABOLISHED",
+          "placement": "bottom",
+          "size": "sm",
+          "color": "#1E293B",
+          "style": "callout"
+        }
+      ]
+    },
+    {
+      "name": "Final Days",
+      "layout": "2-panel",
+      "holdSec": 0.4,
+      "narration": "In April eighteen sixty-five, the main Confederate army surrendered. Just days later, Lincoln was shot, and he died the next morning.",
+      "items": [
+        {
+          "type": "text",
+          "text": "VICTORY AND LOSS",
+          "placement": "top",
+          "size": "lg",
+          "color": "#7C3AED",
+          "style": "highlight"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:dove",
+          "label": "peace",
+          "placement": "left"
+        },
+        {
+          "type": "arrow",
+          "placement": "center-mid",
+          "color": "#64748B"
+        },
+        {
+          "type": "portrait",
+          "icon": "Abraham Lincoln",
+          "label": "Abraham Lincoln",
+          "placement": "right"
+        },
+        {
+          "type": "text",
+          "text": "DIED APRIL 15, 1865",
+          "placement": "bottom",
+          "size": "sm",
+          "color": "#7C3AED",
+          "style": "callout"
+        }
+      ]
+    },
+    {
+      "name": "Timeline Recap",
+      "layout": "wide-visual",
+      "holdSec": 0.4,
+      "narration": "Remember the journey. Elected in eighteen sixty. War in eighteen sixty-one. Emancipation in eighteen sixty-three. And in eighteen sixty-five, victory and a lasting legacy.",
+      "items": [
+        {
+          "type": "text",
+          "text": "QUICK RECAP",
+          "placement": "top",
+          "size": "lg",
+          "color": "#7C3AED",
+          "style": "highlight"
+        },
+        {
+          "type": "timeline",
+          "text": "1860:ELECTED|1861:WAR|1863:EMANCIPATION|1865:VICTORY",
+          "placement": "mid-wide",
+          "color": "#2563EB"
+        },
+        {
+          "type": "text",
+          "text": "FIVE YEARS THAT CHANGED AMERICA",
+          "placement": "bottom",
+          "size": "sm",
+          "color": "#1E293B",
+          "style": "callout"
+        }
+      ]
+    },
+    {
+      "name": "Your Turn",
+      "layout": "2-panel",
+      "holdSec": 1.5,
+      "narration": "Now think about this. When people around you are divided, what would you do to bring them together?",
+      "items": [
+        {
+          "type": "text",
+          "text": "YOUR TURN",
+          "placement": "top",
+          "size": "lg",
+          "color": "#2563EB",
+          "style": "highlight"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:thinking-face",
+          "label": "think",
+          "placement": "left"
+        },
+        {
+          "type": "text",
+          "text": "HOW WOULD YOU UNITE DIVIDED PEOPLE?",
+          "placement": "right",
+          "size": "md",
+          "color": "#1E293B",
+          "style": "callout"
+        },
+        {
+          "type": "text",
+          "text": "SHARE YOUR ANSWER",
+          "placement": "bottom",
+          "size": "sm",
+          "color": "#2563EB",
+          "style": "callout"
+        }
+      ]
+    }
+  ]
+}

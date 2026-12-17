@@ -68,7 +68,7 @@ object IconifyRepository {
         "justice" to listOf("balance-scale"),
         "rights" to listOf("balance-scale", "handshake"),
         "equality" to listOf("balance-scale", "handshake"),
-        "freedom" to listOf("dove", "bird", "triangular-flag"),
+        "freedom" to listOf("dove", "bird", "triangular-flag", "broken-chain"),
         "independence" to listOf("flag-india", "dove", "sparkles"),
         "peace" to listOf("dove", "peace-symbol"),
         "nonviolence" to listOf("dove", "handshake", "peace-symbol"),
@@ -189,7 +189,21 @@ object IconifyRepository {
         "mountain" to listOf("mountain", "snow-capped-mountain"),
         "wind" to listOf("wind-face", "dashing-away"),
         "moon" to listOf("crescent-moon", "full-moon"),
-        "compass" to listOf("compass")
+        "compass" to listOf("compass"),
+
+        // History / US Civil War / Civics extras (verified offline OpenMoji icons)
+        "cabin" to listOf("hut"),
+        "hut" to listOf("hut"),
+        "election" to listOf("ballot-box-with-ballot"),
+        "vote" to listOf("ballot-box-with-ballot"),
+        "ballot" to listOf("ballot-box-with-ballot"),
+        "medal" to listOf("military-medal", "sports-medal"),
+        "army" to listOf("military-helmet", "shield"),
+        "soldier" to listOf("military-helmet"),
+        "helmet" to listOf("military-helmet"),
+        "general" to listOf("military-medal"),
+        "chain" to listOf("broken-chain"),
+        "heartbreak" to listOf("broken-heart")
     )
 
     private val SAFE_ALLOWLIST: Set<String> by lazy {

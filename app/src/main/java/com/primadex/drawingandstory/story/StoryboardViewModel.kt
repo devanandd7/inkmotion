@@ -1,10 +1,12 @@
 package com.primadex.drawingandstory.story
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.gson.Gson
 import com.primadex.drawingandstory.BuildConfig
 import com.primadex.drawingandstory.auth.SupabaseAuthManager
 import com.primadex.drawingandstory.export.PiperVoice
@@ -546,7 +548,13 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
         val voice = _state.value.selectedVoice
         val demo = when (preset) {
             DemoPreset.HISTORICAL_3M ->
-                if (voice.language == TtsLanguage.HINDI) buildHindiLincoln3MinDemo() else buildEnglishLincoln3MinDemo()
+                if (voice.language == TtsLanguage.HINDI) {
+                    buildHindiLincoln3MinDemo()
+                } else {
+                    // Prefer the editable JSON asset (assets/demos/abraham_lincoln_story.json),
+                    // fall back to the built-in Kotlin story if parsing fails.
+                    loadBundledDemoStory("demos/abraham_lincoln_story.json") ?: buildEnglishLincoln3MinDemo()
+                }
             DemoPreset.PHOTOSYNTHESIS ->
                 if (voice.language == TtsLanguage.HINDI) buildHindiPhotosynthesisDemo() else buildEnglishPhotosynthesisDemo()
         }
@@ -1786,6 +1794,44 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
     // =========================================================================
     // DEMO 1: 3-MINUTE HISTORICAL DEMO (ABRAHAM LINCOLN — PORTRAITS, MAPS, TIMELINE)
     // =========================================================================
+
+    private fun loadBundledDemoStory(assetPath: String): Story? = runCatching {
+        val ctx: Context = getApplication<Application>().applicationContext
+        val raw = ctx.assets.open(assetPath).bufferedReader().use { it.readText() }
+        val parsed = Gson().fromJson(raw, Story::class.java) ?: return null
+        normalizeStory(parsed)
+    }.getOrNull()
+
+    /** Gson bypasses Kotlin constructor defaults for missing JSON fields — normalize to safe values. */
+    private fun normalizeStory(story: Story): Story {
+        val cleanScenes = story.scenes.orEmpty().map { sc ->
+            sc.copy(
+                name = (sc.name as String?) ?: "Scene",
+                layout = (sc.layout as String?) ?: "3-col-flow",
+                narration = (sc.narration as String?) ?: "",
+                items = sc.items.orEmpty().map { it.normalizedItem() },
+                camera = sc.camera ?: CameraDirective()
+            )
+        }
+        return story.copy(
+            title = (story.title as String?) ?: "InkMotion Demo",
+            languageCode = (story.languageCode as String?) ?: "en",
+            format = story.format ?: "standard",
+            theme = story.theme ?: "dot_grid",
+            scenes = cleanScenes,
+            toc = story.toc ?: emptyList(),
+            facts = story.facts ?: emptyList(),
+            credits = story.credits ?: emptyList()
+        )
+    }
+
+    private fun StoryItem.normalizedItem(): StoryItem = copy(
+        type = (type as String?) ?: "text",
+        placement = (placement as String?) ?: "center",
+        style = (style as String?) ?: "marker",
+        align = (align as String?) ?: "center",
+        anim = anim ?: "hand_draw"
+    )
 
     private fun buildEnglishLincoln3MinDemo(): Story = Story(
         title = "Abraham Lincoln: Saving the Union",
