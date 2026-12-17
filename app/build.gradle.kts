@@ -15,8 +15,8 @@ android {
         applicationId = "com.primadex.drawingandstory"
         minSdk = 34
         targetSdk = 37
-        versionCode = 5
-        versionName = "1.0.4"
+        versionCode = 6
+        versionName = "1.0.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -80,6 +80,12 @@ android {
             // Disabled AGP partial packageScope R8 optimization which caused
             // IllegalAccessError between kotlin.text and WorkManagerInitializer in release builds.
             isMinifyEnabled = false
+
+            // Security hardening: never ship server-side credentials inside the release APK/AAB.
+            // - Cloud AI calls always go through the Cloudflare Worker proxy in release.
+            // - Direct MongoDB Atlas upload is disabled in release (credentials must stay server-side).
+            buildConfigField("String", "DEEPSEEK_API_KEY", "\"\"")
+            buildConfigField("String", "MONGODB_CLUSTER_INKMOTION_LOG_URL", "\"\"")
         }
     }
     compileOptions {

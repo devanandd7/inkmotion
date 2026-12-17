@@ -41,3 +41,10 @@ Activated live RevenueCat Android SDK configuration from REVENUECAT_INKMOTION_AP
 - **Date:** 2026-12-17
 - **Release Notes:**
 Added first-launch Terms & Privacy consent, media permission prompt, and bilingual (English + Hindi) step-by-step onboarding guide. Added in-app account deletion, profile legal links, and hardened instant purchase-to-seconds sync with serialized wallet updates.
+
+## Release: 1.0.5
+- **Version Code:** `6`
+- **Track:** Production (promote / upload)
+- **Date:** 2026-12-17
+- **Release Notes:**
+Replaced slide onboarding with in-UI coach-mark pointing tour (spotlights real buttons with English + Hindi tips). Security hardening: removed DeepSeek API key and MongoDB credentials from release builds, disabled app data backup.

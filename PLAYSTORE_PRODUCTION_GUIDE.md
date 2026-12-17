@@ -3,21 +3,67 @@
 **App:** InkMotion — AI Whiteboard Video
 **Package:** `com.primadex.drawingandstory`
 **Developer:** Primadex (`primadex.online@gmail.com`)
-**Release:** `1.0.4` (versionCode `5`)
+**Release:** `1.0.5` (versionCode `6`)
 **AAB:** `app/build/outputs/bundle/release/app-release.aab`
 **Last updated:** 2026-12-17
 
 ---
 
-## 0. What changed in 1.0.4 (v5)
+## 0. What changed
 
+### 1.0.5 (v6) — latest
+- **In-UI coach-mark pointing tour** replaces the slide onboarding: dims the app, highlights the real
+  UI element (spotlight) and shows a pointing info card in English + Hindi for: `≡` Menu, Wallet/Profile
+  chip, `+` Files/Voice/Settings, Topic/Script input, AI Model selector, Mic/Send button, and a final
+  plans/logout/delete-account card. Replayable from Profile → *How to use InkMotion*.
+- **Security hardening:** release APK/AAB no longer embeds the DeepSeek API key or the MongoDB Atlas
+  connection string (both are stripped from `BuildConfig` in release); `android:allowBackup="false"`.
+
+### 1.0.4 (v5)
 - First-launch **Terms & Privacy consent** dialog (blocking, explicit "I agree" checkbox).
 - First-launch **File & Media permission** prompt (Android runtime permission request).
-- First-launch **6-step bilingual onboarding guide** (English + Hindi mix) explaining every button, how to buy plans, where to find history, account and **Sign Out (Logout)**; can be replayed from Profile → *How to use InkMotion*.
 - **In-app Account Deletion** (Profile → Delete Account) wired to Cloudflare Worker `POST /v1/account/delete`.
-- **Instant purchase → seconds credit**: serialized wallet sync (no overlapping requests), lifetime-granted based verification, single active billing operation, no stale-overwrite race.
+- **Instant purchase → seconds credit**: serialized wallet sync (no overlapping requests), lifetime-granted
+  based verification, single active billing operation, no stale-overwrite race.
 - Profile sheet now links **Terms & Conditions**, **Privacy Policy**, **Delete Account**.
-- Explicit startup state machine: `TERMS → PERMISSIONS → ONBOARDING → READY` (persisted in prefs, no hidden state).
+- Explicit startup state machine: `TERMS → PERMISSIONS → READY` (persisted in prefs, no hidden state).
+
+---
+
+## 0.1 Security hardening — required before Production
+
+**Shipped in release build (done in 1.0.5):**
+- Release build AndroidManifest: `allowBackup="false"` (auth session tokens are not backed up).
+- Release `BuildConfig.DEEPSEEK_API_KEY = ""` and `BuildConfig.MONGODB_CLUSTER_INKMOTION_LOG_URL = ""`
+  — these were extractable from v4/v5 APKs and MUST NOT ship again.
+- Safe-to-ship client values (by design public): Supabase URL + `sb_publishable_...` key (protected by RLS),
+  RevenueCat public Android SDK key (`goog_...`), Worker base URL.
+- Server-only values (never in app): Supabase service-role/secret key, RevenueCat secret API key,
+  RevenueCat webhook auth secret, DeepSeek admin keys.
+
+**Rotate leaked credentials (were present in earlier test APKs v4 / v5):**
+- [ ] DeepSeek platform → API Keys → delete old key, create new → update `.env` + Worker secret
+      `DEEPSEEK_API_KEY` (or admin key in `inkmotion_api_keys`).
+- [ ] MongoDB Atlas → Database Access → change password for the `inkmotionlogs001` cluster user →
+      update `.env`. Direct device Mongo upload is disabled in release builds.
+
+**CRITICAL database fix — run in Supabase SQL Editor (project `elnuqpygkubwwztvbcaq`):**
+The public RPC functions (`grant_seconds`, `reserve_seconds`, `settle_seconds`) were executable by
+`anon` / `authenticated` (PostgREST `/rest/v1/rpc/...` with the public key), which would let anyone
+mint free Pro seconds. The Worker only uses `service_role`, so run:
+
+```sql
+revoke execute on function public.grant_seconds(uuid, bigint, text, text, text, text, text, timestamp with time zone, jsonb) from public, anon, authenticated;
+revoke execute on function public.reserve_seconds(uuid, bigint, text, text, text, text, integer) from public, anon, authenticated;
+revoke execute on function public.settle_seconds(uuid, text, bigint, integer, integer, numeric, integer, text, text) from public, anon, authenticated;
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
+revoke execute on function public.rls_auto_enable() from public, anon, authenticated;
+grant execute on function public.grant_seconds(uuid, bigint, text, text, text, text, text, timestamp with time zone, jsonb) to service_role;
+grant execute on function public.reserve_seconds(uuid, bigint, text, text, text, text, integer) to service_role;
+grant execute on function public.settle_seconds(uuid, text, bigint, integer, integer, numeric, integer, text, text) to service_role;
+```
+
+RLS on all `public` tables is enabled and write policies are restricted to own profile only — verified OK.
 
 ---
 
@@ -314,14 +360,14 @@ What's new in 1.0.4:
 ## 8. Pre-Production Checklist
 
 ### Build & signing
-- [x] `versionCode` = 5, `versionName` = "1.0.4"
+- [x] `versionCode` = 6, `versionName` = "1.0.5"
 - [x] Signed release AAB built with upload keystore (`keystore.properties` + `keystores/inkmotion-upload.jks`)
 - [x] `PLAYSTORE_RELEASES.md` updated (append-only)
 - [ ] Upload new AAB to Internal testing
 
 ### App UX / legal
 - [x] Terms & Privacy consent on first launch (blocking, explicit checkbox)
-- [x] English + Hindi onboarding guide (6 steps; replayable from Profile)
+- [x] English + Hindi in-UI coach-mark pointing tour (replayable from Profile)
 - [x] Media permission dialog on first launch + runtime request
 - [x] Profile links: Terms, Privacy, How to use, Delete Account, Sign Out
 - [x] In-app Account Deletion flow (needs Worker 1.1 deployed)
@@ -345,8 +391,10 @@ What's new in 1.0.4:
 - [ ] Managed publishing setting chosen
 
 ### Billing / backend (critical)
-- [ ] Worker deployed with `/v1/account/delete` (Section 1.1)
-- [ ] `REVENUECAT_SECRET_API_KEY` secret added to Worker (Section 1.2)
+- [x] Worker deployed with `/v1/account/delete` (Section 1.1)
+- [x] `REVENUECAT_SECRET_API_KEY` secret added to Worker & verified (`verified_via: "revenuecat_api"`)
+- [ ] Supabase RPC privilege fix SQL run (Section 0.1) **← CRITICAL**
+- [ ] DeepSeek API key + MongoDB Atlas password rotated (Section 0.1)
 - [ ] RevenueCat: 3 products → **Consumable**, webhook URL + Authorization header verified
 - [ ] Play Console: 3 in-app products Active at ₹49 / ₹99 / ₹149
 - [ ] Test purchase (each pack) → seconds appear instantly in wallet

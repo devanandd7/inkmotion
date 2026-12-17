@@ -114,6 +114,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -122,6 +123,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -144,7 +146,8 @@ import com.primadex.drawingandstory.auth.InkMotionProfileSheet
 import com.primadex.drawingandstory.auth.InkMotionSubscriptionSheet
 import com.primadex.drawingandstory.auth.InkMotionTermsConsentDialog
 import com.primadex.drawingandstory.auth.SupabaseAuthManager
-import com.primadex.drawingandstory.onboarding.InkMotionOnboardingScreen
+import com.primadex.drawingandstory.onboarding.InkMotionCoachMarkOverlay
+import com.primadex.drawingandstory.onboarding.tourTarget
 import com.primadex.drawingandstory.export.ExportViewModel
 import com.primadex.drawingandstory.export.ItemPreviewRenderer
 import com.primadex.drawingandstory.export.PiperVoice
@@ -204,16 +207,15 @@ private val AccentSky = Color(0xFF38BDF8)
 
 /**
  * Explicit, deterministic startup gate:
- * Terms consent -> File/media permissions -> Onboarding guide -> Main app.
+ * Terms consent -> File/media permissions -> Main app (with in-UI coach-mark tour on first run).
  * Every transition is derived from persisted prefs (no implicit/hidden state).
  */
-private enum class StartupGateStage { TERMS, PERMISSIONS, ONBOARDING, READY }
+private enum class StartupGateStage { TERMS, PERMISSIONS, READY }
 
 private fun resolveStartupStage(context: Context): StartupGateStage = when {
     !InkMotionLegalPrefs.isTermsAccepted(context) -> StartupGateStage.TERMS
     !InkMotionLegalPrefs.hasShownFilePermissionPrompt(context) && !InkMotionLegalPrefs.hasMediaAccess(context) ->
         StartupGateStage.PERMISSIONS
-    !InkMotionLegalPrefs.isOnboardingSeen(context) -> StartupGateStage.ONBOARDING
     else -> StartupGateStage.READY
 }
 
@@ -228,9 +230,13 @@ fun InkMotionGeminiApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    // ---- Startup gate: Terms -> Permissions -> Onboarding -> Main app ----
+    // ---- Startup gate: Terms -> Permissions -> Main app ----
     var startupStage by remember { mutableStateOf(resolveStartupStage(context)) }
-    var replayOnboarding by rememberSaveable { mutableStateOf(false) }
+    // In-UI coach-mark tour state + real UI element bounds registry
+    val tourTargets = remember { mutableStateMapOf<String, Rect>() }
+    var showCoachTour by rememberSaveable {
+        mutableStateOf(!InkMotionLegalPrefs.isOnboardingSeen(context))
+    }
     val startupPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
@@ -256,23 +262,8 @@ fun InkMotionGeminiApp() {
                     startupStage = resolveStartupStage(context)
                 }
             )
-            StartupGateStage.ONBOARDING -> InkMotionOnboardingScreen(
-                isReplay = false,
-                onFinish = {
-                    InkMotionLegalPrefs.markOnboardingSeen(context)
-                    startupStage = StartupGateStage.READY
-                }
-            )
             StartupGateStage.READY -> Unit
         }
-        return
-    }
-
-    if (replayOnboarding) {
-        InkMotionOnboardingScreen(
-            isReplay = true,
-            onFinish = { replayOnboarding = false }
-        )
         return
     }
 
@@ -420,6 +411,7 @@ fun InkMotionGeminiApp() {
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
@@ -748,7 +740,10 @@ fun InkMotionGeminiApp() {
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                IconButton(
+                    onClick = { scope.launch { drawerState.open() } },
+                    modifier = Modifier.tourTarget("menu", tourTargets)
+                ) {
                     Icon(Icons.Rounded.Menu, contentDescription = "History", tint = TextMain)
                 }
 
@@ -767,6 +762,7 @@ fun InkMotionGeminiApp() {
                     color = SurfacePill,
                     border = BorderStroke(1.dp, BorderSubtle),
                     modifier = Modifier
+                        .tourTarget("wallet", tourTargets)
                         .padding(end = 6.dp)
                         .clickable {
                             when {
@@ -1104,7 +1100,9 @@ fun InkMotionGeminiApp() {
                 Surface(
                     shape = RoundedCornerShape(28.dp),
                     color = SurfacePill,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .tourTarget("composer", tourTargets)
                 ) {
                     Row(
                         modifier = Modifier
@@ -1114,7 +1112,9 @@ fun InkMotionGeminiApp() {
                     ) {
                         IconButton(
                             onClick = { showPlusSheet = true },
-                            modifier = Modifier.size(38.dp)
+                            modifier = Modifier
+                                .size(38.dp)
+                                .tourTarget("plus", tourTargets)
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = "Options & Files", tint = TextMain)
                         }
@@ -1155,6 +1155,7 @@ fun InkMotionGeminiApp() {
                             Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
+                                    .tourTarget("model", tourTargets)
                                     .clickable(enabled = !storyState.isLoading) { showPillModelMenu = true }
                                     .padding(horizontal = 8.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -1239,6 +1240,7 @@ fun InkMotionGeminiApp() {
                                 color = if (storyState.isLoading) BorderSubtle else Color(0xFF2563EB),
                                 modifier = Modifier
                                     .size(36.dp)
+                                    .tourTarget("send", tourTargets)
                                     .clickable(enabled = !storyState.isLoading) {
                                         val prompt = inputText.trim()
                                         inputText = ""
@@ -1256,7 +1258,9 @@ fun InkMotionGeminiApp() {
                         } else {
                             IconButton(
                                 onClick = { launchSpeechInput() },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .tourTarget("send", tourTargets)
                             ) {
                                 Icon(Icons.Rounded.Mic, contentDescription = "Voice input", tint = TextMain, modifier = Modifier.size(20.dp))
                             }
@@ -1605,7 +1609,7 @@ fun InkMotionGeminiApp() {
                     wallet = authState.wallet,
                     onDismiss = { showProfileSheet = false },
                     onOpenPlans = { showSubscriptionSheet = true },
-                    onOpenHowToUse = { replayOnboarding = true },
+                    onOpenHowToUse = { showCoachTour = true },
                     onAccountDeleted = { showProfileSheet = false },
                     onSignOut = {
                         showProfileSheet = false
@@ -1745,6 +1749,18 @@ fun InkMotionGeminiApp() {
                     }
                 }
             }
+        }
+    }
+
+        // 6. IN-UI COACH-MARK TOUR (spotlights real UI elements on first launch / replay)
+        if (showCoachTour) {
+            InkMotionCoachMarkOverlay(
+                targets = tourTargets,
+                onFinish = {
+                    InkMotionLegalPrefs.markOnboardingSeen(context)
+                    showCoachTour = false
+                }
+            )
         }
     }
 }
