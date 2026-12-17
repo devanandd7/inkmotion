@@ -1,0 +1,773 @@
+{
+    "title": "Abraham Lincoln: Saving the Union",
+    "languageCode": "en",
+    "format": "standard",
+    "theme": "dot_grid",
+    "scenes": [
+        {
+            "name": "Hook",
+            "layout": "2-panel",
+            "holdSec": 0.4,
+            "narration": "A country is tearing itself apart. The man chosen to save it had barely one year of school. How did he do it?",
+            "items": [
+                {
+                    "type": "text",
+                    "text": "A NATION BREAKING APART",
+                    "placement": "top",
+                    "size": "lg",
+                    "color": "#DC2626",
+                    "style": "highlight"
+                },
+                {
+                    "type": "portrait",
+                    "icon": "Abraham Lincoln",
+                    "label": "Abraham Lincoln",
+                    "placement": "left"
+                },
+                {
+                    "type": "arrow",
+                    "placement": "center-mid",
+                    "color": "#64748B"
+                },
+                {
+                    "type": "text",
+                    "text": "ONE YEAR OF SCHOOL",
+                    "placement": "right",
+                    "size": "md",
+                    "color": "#1E293B",
+                    "style": "callout"
+                },
+                {
+                    "type": "text",
+                    "text": "HOW DID HE SAVE IT?",
+                    "placement": "bottom",
+                    "size": "sm",
+                    "color": "#DC2626",
+                    "style": "callout"
+                }
+            ]
+        },
+        {
+            "name": "Log Cabin Roots",
+            "layout": "3-col-flow",
+            "holdSec": 0.4,
+            "narration": "Abraham Lincoln was born in eighteen oh nine, in a log cabin in Kentucky. He borrowed books, taught himself, and slowly worked his way up to become a lawyer.",
+            "items": [
+                {
+                    "type": "text",
+                    "text": "HUMBLE BEGINNINGS",
+                    "placement": "top",
+                    "size": "lg",
+                    "color": "#2563EB",
+                    "style": "highlight"
+                },
+                {
+                    "type": "icon",
+                    "icon": "openmoji:hut",
+                    "label": "log cabin",
+                    "placement": "c3-1-icon"
+                },
+                {
+                    "type": "text",
+                    "text": "BORN 1809",
+                    "placement": "c3-1-cap",
+                    "size": "sm",
+                    "color": "#2563EB",
+                    "style": "bold"
+                },
+                {
+                    "type": "arrow",
+                    "placement": "c3-arrow-1",
+                    "color": "#64748B"
+                },
+                {
+                    "type": "icon",
+                    "icon": "openmoji:open-book",
+                    "label": "books",
+                    "placement": "c3-2-icon"
+                },
+                {
+                    "type": "text",
+                    "text": "SELF-TAUGHT",
+                    "placement": "c3-2-cap",
+                    "size": "sm",
+                    "color": "#059669",
+                    "style": "bold"
+                },
+                {
+                    "type": "arrow",
+                    "placement": "c3-arrow-2",
+                    "color": "#64748B"
+                },
+                {
+                    "type": "icon",
+                    "icon": "openmoji:balance-scale",
+                    "label": "law",
+                    "placement": "c3-3-icon"
+                },
+                {
+                    "type": "text",
+                    "text": "LAWYER",
+                    "placement": "c3-3-cap",
+                    "size": "sm",
+                    "color": "#7C3AED",
+                    "style": "bold"
+                },
+                {
+                    "type": "text",
+                    "text": "CURIOSITY BUILT HIS FUTURE",
+                    "placement": "bottom",
+                    "size": "sm",
+                    "color": "#1E293B",
+                    "style": "callout"
+                }
+            ]
+        },
+        {
+            "name": "Divided Nation",
+            "layout": "wide-visual",
+            "holdSec": 0.4,
+            "narration": "By eighteen sixty, America was bitterly divided over slavery. The biggest fight was this: should slavery be allowed to spread into the western territories?",
+            "items": [
+                {
+                    "type": "text",
+                    "text": "A NATION DIVIDED",
+                    "placement": "top",
+                    "size": "lg",
+                    "color": "#DC2626",
+                    "style": "highlight"
+                },
+                {
+                    "type": "map",
+                    "icon": "US",
+                    "label": "United States",
+                    "placement": "mid-wide",
+                    "color": "#2563EB"
+                },
+                {
+                    "type": "text",
+                    "text": "SHOULD SLAVERY SPREAD WEST?",
+                    "placement": "bottom",
+                    "size": "sm",
+                    "color": "#DC2626",
+                    "style": "callout"
+                }
+            ]
+        },
+        {
+            "name": "Election",
+            "layout": "2-panel",
+            "holdSec": 0.4,
+            "narration": "In November eighteen sixty, Lincoln won the presidency. He opposed the spread of slavery. Even before he took office, seven southern states had left the Union.",
+            "items": [
+                {
+                    "type": "text",
+                    "text": "THE 1860 ELECTION",
+                    "placement": "top",
+                    "size": "lg",
+                    "color": "#2563EB",
+                    "style": "highlight"
+                },
+                {
+                    "type": "portrait",
+                    "icon": "Abraham Lincoln",
+                    "label": "Abraham Lincoln",
+                    "placement": "left"
+                },
+                {
+                    "type": "arrow",
+                    "placement": "center-mid",
+                    "color": "#64748B"
+                },
+                {
+                    "type": "text",
+                    "text": "7 STATES LEAVE",
+                    "placement": "right",
+                    "size": "md",
+                    "color": "#1E293B",
+                    "style": "callout"
+                },
+                {
+                    "type": "text",
+                    "text": "BEFORE HE EVEN TOOK OFFICE",
+                    "placement": "bottom",
+                    "size": "sm",
+                    "color": "#2563EB",
+                    "style": "callout"
+                }
+            ]
+        },
+        {
+            "name": "War Begins",
+            "layout": "3-col-flow",
+            "holdSec": 0.4,
+            "narration": "Lincoln took office in March eighteen sixty-one. In April, Confederate guns fired on Fort Sumter. Soon more states seceded, and the Civil War had begun.",
+            "items": [
+                {
+                    "type": "text",
+                    "text": "THE FIRST SHOTS",
+                    "placement": "top",
+                    "size": "lg",
+                    "color": "#DC2626",
+                    "style": "highlight"
+                },
+                {
+                    "type": "photo",
+                    "icon": "United States Capitol",
+                    "label": "inauguration",
+                    "placement": "c3-1-icon"
+                },
+                {
+                    "type": "text",
+                    "text": "MARCH: IN OFFICE",
+                    "placement": "c3-1-cap",
+                    "size": "sm",
+                    "color": "#2563EB",
+                    "style": "bold"
+                },
+                {
+                    "type": "arrow",
+                    "placement": "c3-arrow-1",
+                    "color": "#64748B"
+                },
+                {
+                    "type": "photo",
+                    "icon": "Fort Sumter",
+                    "label": "Fort Sumter",
+                    "placement": "c3-2-icon"
+                },
+                {
+                    "type": "text",
+                    "text": "APRIL: ATTACK",
+                    "placement": "c3-2-cap",
+                    "size": "sm",
+                    "color": "#059669",
+                    "style": "bold"
+                },
+                {
+                    "type": "arrow",
+                    "placement": "c3-arrow-2",
+                    "color": "#64748B"
+                },
+                {
+                    "type": "icon",
+                    "icon": "openmoji:crossed-swords",
+                    "label": "war",
+                    "placement": "c3-3-icon"
+                },
+                {
+                    "type": "text",
+                    "text": "CIVIL WAR",
+                    "placement": "c3-3-cap",
+                    "size": "sm",
+                    "color": "#7C3AED",
+                    "style": "bold"
+                },
+                {
+                    "type": "text",
+                    "text": "11 STATES IN THE CONFEDERACY",
+                    "placement": "bottom",
+                    "size": "sm",
+                    "color": "#1E293B",
+                    "style": "callout"
+                }
+            ]
+        },
+        {
+            "name": "War Leadership",
+            "layout": "2x2-grid",
+            "holdSec": 0.4,
+            "narration": "Lincoln followed battles through the telegraph. He ordered a naval blockade and relied on railroads. In eighteen sixty-four, he gave Ulysses Grant command of all Union armies.",
+            "items": [
+                {
+                    "type": "text",
+                    "text": "HOW HE LED THE WAR",
+                    "placement": "top",
+                    "size": "lg",
+                    "color": "#D97706",
+                    "style": "highlight"
+                },
+                {
+                    "type": "grid-dividers"
+                },
+                {
+                    "type": "icon",
+                    "icon": "openmoji:high-voltage",
+                    "label": "telegraph",
+                    "placement": "q1-icon"
+                },
+                {
+                    "type": "text",
+                    "text": "TELEGRAPH UPDATES",
+                    "placement": "q1-text",
+                    "size": "sm",
+                    "color": "#2563EB",
+                    "style": "bold",
+                    "align": "left"
+                },
+                {
+                    "type": "icon",
+                    "icon": "openmoji:ship",
+                    "label": "blockade",
+                    "placement": "q2-icon"
+                },
+                {
+                    "type": "text",
+                    "text": "NAVAL BLOCKADE",
+                    "placement": "q2-text",
+                    "size": "sm",
+                    "color": "#059669",
+                    "style": "bold",
+                    "align": "left"
+                },
+                {
+                    "type": "icon",
+                    "icon": "openmoji:locomotive",
+                    "label": "railroads",
+                    "placement": "q3-icon"
+                },
+                {
+                    "type": "text",
+                    "text": "RAIL SUPPLY LINES",
+                    "placement": "q3-text",
+                    "size": "sm",
+                    "color": "#1E293B",
+                    "style": "bold",
+                    "align": "left"
+                },
+                {
+                    "type": "icon",
+                    "icon": "openmoji:military-medal",
+                    "label": "Grant",
+                    "placement": "q4-icon"
+                },
+                {
+                    "type": "text",
+                    "text": "GRANT IN COMMAND",
+                    "placement": "q4-text",
+                    "size": "sm",
+                    "color": "#DC2626",
+                    "style": "bold",
+                    "align": "left"
+                }
+            ]
+        },
+        {
+            "name": "Emancipation",
+            "layout": "3-col-flow",
+            "holdSec": 0.4,
+            "narration": "On January first, eighteen sixty-three, he issued the Emancipation Proclamation. It declared enslaved people in rebel areas free, and opened the way for Black men to fight for the Union.",
+            "items": [
+                {
+                    "type": "text",
+                    "text": "A NEW PURPOSE",
+                    "placement": "top",
+                    "size": "lg",
+                    "color": "#059669",
+                    "style": "highlight"
+                },
+                {
+                    "type": "photo",
+                    "icon": "Emancipation Proclamation",
+                    "label": "proclamation",
+                    "placement": "c3-1-icon"
+                },
+                {
+                    "type": "text",
+                    "text": "JANUARY 1863",
+                    "placement": "c3-1-cap",
+                    "size": "sm",
+                    "color": "#2563EB",
+                    "style": "bold"
+                },
+                {
+                    "type": "arrow",
+                    "placement": "c3-arrow-1",
+                    "color": "#64748B"
+                },
+                {
+                    "type": "icon",
+                    "icon": "openmoji:broken-chain",
+                    "label": "freedom",
+                    "placement": "c3-2-icon"
+                },
+                {
+                    "type": "text",
+                    "text": "FREE IN REBEL AREAS",
+                    "placement": "c3-2-cap",
+                    "size": "sm",
+                    "color": "#059669",
+                    "style": "bold"
+                },
+                {
+                    "type": "arrow",
+                    "placement": "c3-arrow-2",
+                    "color": "#64748B"
+                },
+                {
+                    "type": "icon",
+                    "icon": "openmoji:military-helmet",
+                    "label": "soldiers",
+                    "placement": "c3-3-icon"
+                },
+                {
+                    "type": "text",
+                    "text": "BLACK SOLDIERS",
+                    "placement": "c3-3-cap",
+                    "size": "sm",
+                    "color": "#7C3AED",
+                    "style": "bold"
+                },
+                {
+                    "type": "text",
+                    "text": "IT DID NOT END ALL SLAVERY",
+                    "placement": "bottom",
+                    "size": "sm",
+                    "color": "#1E293B",
+                    "style": "callout"
+                }
+            ]
+        },
+        {
+            "name": "Gettysburg Battle",
+            "layout": "wide-visual",
+            "holdSec": 0.4,
+            "narration": "But victory had a terrible price. In July eighteen sixty-three, three days of fighting at Gettysburg left around fifty thousand soldiers dead, wounded, captured, or missing.",
+            "items": [
+                {
+                    "type": "text",
+                    "text": "GETTYSBURG",
+                    "placement": "top",
+                    "size": "lg",
+                    "color": "#DC2626",
+                    "style": "highlight"
+                },
+                {
+                    "type": "photo",
+                    "icon": "Battle of Gettysburg",
+                    "label": "Battle of Gettysburg",
+                    "placement": "mid-wide"
+                },
+                {
+                    "type": "text",
+                    "text": "ABOUT 50,000 CASUALTIES",
+                    "placement": "bottom",
+                    "size": "sm",
+                    "color": "#DC2626",
+                    "style": "callout"
+                }
+            ]
+        },
+        {
+            "name": "Gettysburg Address",
+            "layout": "2-panel",
+            "holdSec": 0.4,
+            "narration": "Four months later, Lincoln spoke there for about two minutes. He hoped that government of the people, by the people, for the people, shall not perish from the earth.",
+            "items": [
+                {
+                    "type": "text",
+                    "text": "272 WORDS",
+                    "placement": "top",
+                    "size": "lg",
+                    "color": "#2563EB",
+                    "style": "highlight"
+                },
+                {
+                    "type": "portrait",
+                    "icon": "Abraham Lincoln",
+                    "label": "Abraham Lincoln",
+                    "placement": "left"
+                },
+                {
+                    "type": "arrow",
+                    "placement": "center-mid",
+                    "color": "#64748B"
+                },
+                {
+                    "type": "text",
+                    "text": "OF THE PEOPLE, BY THE PEOPLE, FOR THE PEOPLE",
+                    "placement": "right",
+                    "size": "md",
+                    "color": "#1E293B",
+                    "style": "callout"
+                },
+                {
+                    "type": "text",
+                    "text": "NOVEMBER 19, 1863",
+                    "placement": "bottom",
+                    "size": "sm",
+                    "color": "#2563EB",
+                    "style": "callout"
+                }
+            ]
+        },
+        {
+            "name": "Thirteenth Amendment",
+            "layout": "3-col-flow",
+            "holdSec": 0.4,
+            "narration": "Lincoln won again in eighteen sixty-four. He then pushed for the Thirteenth Amendment, and in January eighteen sixty-five, Congress passed it. The states still had to ratify it.",
+            "items": [
+                {
+                    "type": "text",
+                    "text": "ENDING SLAVERY",
+                    "placement": "top",
+                    "size": "lg",
+                    "color": "#059669",
+                    "style": "highlight"
+                },
+                {
+                    "type": "icon",
+                    "icon": "openmoji:ballot-box-with-ballot",
+                    "label": "re-election",
+                    "placement": "c3-1-icon"
+                },
+                {
+                    "type": "text",
+                    "text": "RE-ELECTED 1864",
+                    "placement": "c3-1-cap",
+                    "size": "sm",
+                    "color": "#2563EB",
+                    "style": "bold"
+                },
+                {
+                    "type": "arrow",
+                    "placement": "c3-arrow-1",
+                    "color": "#64748B"
+                },
+                {
+                    "type": "photo",
+                    "icon": "United States Capitol",
+                    "label": "US Capitol",
+                    "placement": "c3-2-icon"
+                },
+                {
+                    "type": "text",
+                    "text": "CONGRESS PASSES",
+                    "placement": "c3-2-cap",
+                    "size": "sm",
+                    "color": "#059669",
+                    "style": "bold"
+                },
+                {
+                    "type": "arrow",
+                    "placement": "c3-arrow-2",
+                    "color": "#64748B"
+                },
+                {
+                    "type": "icon",
+                    "icon": "openmoji:scroll",
+                    "label": "amendment",
+                    "placement": "c3-3-icon"
+                },
+                {
+                    "type": "text",
+                    "text": "STATES MUST RATIFY",
+                    "placement": "c3-3-cap",
+                    "size": "sm",
+                    "color": "#7C3AED",
+                    "style": "bold"
+                },
+                {
+                    "type": "text",
+                    "text": "13TH AMENDMENT",
+                    "placement": "bottom",
+                    "size": "sm",
+                    "color": "#1E293B",
+                    "style": "callout"
+                }
+            ]
+        },
+        {
+            "name": "Second Inaugural",
+            "layout": "2-panel",
+            "holdSec": 0.4,
+            "narration": "In March eighteen sixty-five, with victory near, he did not call for revenge. He asked for malice toward none, and charity for all.",
+            "items": [
+                {
+                    "type": "text",
+                    "text": "HEALING, NOT REVENGE",
+                    "placement": "top",
+                    "size": "lg",
+                    "color": "#7C3AED",
+                    "style": "highlight"
+                },
+                {
+                    "type": "portrait",
+                    "icon": "Abraham Lincoln",
+                    "label": "Abraham Lincoln",
+                    "placement": "left"
+                },
+                {
+                    "type": "arrow",
+                    "placement": "center-mid",
+                    "color": "#64748B"
+                },
+                {
+                    "type": "text",
+                    "text": "WITH MALICE TOWARD NONE, WITH CHARITY FOR ALL",
+                    "placement": "right",
+                    "size": "md",
+                    "color": "#1E293B",
+                    "style": "callout"
+                },
+                {
+                    "type": "text",
+                    "text": "SECOND INAUGURAL ADDRESS",
+                    "placement": "bottom",
+                    "size": "sm",
+                    "color": "#7C3AED",
+                    "style": "callout"
+                }
+            ]
+        },
+        {
+            "name": "Final Days",
+            "layout": "3-col-flow",
+            "holdSec": 0.8,
+            "narration": "On April ninth, the main Confederate army surrendered. Five days later, Lincoln was shot at a theatre. He died the next morning.",
+            "items": [
+                {
+                    "type": "text",
+                    "text": "VICTORY AND LOSS",
+                    "placement": "top",
+                    "size": "lg",
+                    "color": "#7C3AED",
+                    "style": "highlight"
+                },
+                {
+                    "type": "icon",
+                    "icon": "openmoji:dove",
+                    "label": "peace",
+                    "placement": "c3-1-icon"
+                },
+                {
+                    "type": "text",
+                    "text": "APRIL 9: SURRENDER",
+                    "placement": "c3-1-cap",
+                    "size": "sm",
+                    "color": "#2563EB",
+                    "style": "bold"
+                },
+                {
+                    "type": "arrow",
+                    "placement": "c3-arrow-1",
+                    "color": "#64748B"
+                },
+                {
+                    "type": "icon",
+                    "icon": "openmoji:performing-arts",
+                    "label": "theatre",
+                    "placement": "c3-2-icon"
+                },
+                {
+                    "type": "text",
+                    "text": "APRIL 14: SHOT",
+                    "placement": "c3-2-cap",
+                    "size": "sm",
+                    "color": "#059669",
+                    "style": "bold"
+                },
+                {
+                    "type": "arrow",
+                    "placement": "c3-arrow-2",
+                    "color": "#64748B"
+                },
+                {
+                    "type": "icon",
+                    "icon": "openmoji:candle",
+                    "label": "memory",
+                    "placement": "c3-3-icon"
+                },
+                {
+                    "type": "text",
+                    "text": "APRIL 15: DIED",
+                    "placement": "c3-3-cap",
+                    "size": "sm",
+                    "color": "#7C3AED",
+                    "style": "bold"
+                },
+                {
+                    "type": "text",
+                    "text": "HE NEVER SAW RATIFICATION",
+                    "placement": "bottom",
+                    "size": "sm",
+                    "color": "#1E293B",
+                    "style": "callout"
+                }
+            ]
+        },
+        {
+            "name": "Timeline Recap",
+            "layout": "wide-visual",
+            "holdSec": 0.4,
+            "narration": "Elected in eighteen sixty. War in eighteen sixty-one. Emancipation in eighteen sixty-three. And by December eighteen sixty-five, slavery was abolished across the nation.",
+            "items": [
+                {
+                    "type": "text",
+                    "text": "QUICK RECAP",
+                    "placement": "top",
+                    "size": "lg",
+                    "color": "#7C3AED",
+                    "style": "highlight"
+                },
+                {
+                    "type": "timeline",
+                    "text": "1860:ELECTED|1861:WAR|1863:EMANCIPATION|1865:ABOLITION",
+                    "color": "#2563EB",
+                    "placement": "mid-wide"
+                },
+                {
+                    "type": "text",
+                    "text": "HIS WORK OUTLIVED HIM",
+                    "placement": "bottom",
+                    "size": "sm",
+                    "color": "#7C3AED",
+                    "style": "callout"
+                }
+            ]
+        },
+        {
+            "name": "Your Turn",
+            "layout": "2-panel",
+            "holdSec": 1.5,
+            "narration": "Lincoln led people who deeply disagreed. When people around you are divided, what is one thing you could do to bring them together?",
+            "items": [
+                {
+                    "type": "text",
+                    "text": "YOUR TURN",
+                    "placement": "top",
+                    "size": "lg",
+                    "color": "#2563EB",
+                    "style": "highlight"
+                },
+                {
+                    "type": "icon",
+                    "icon": "openmoji:thinking-face",
+                    "label": "think",
+                    "placement": "left"
+                },
+                {
+                    "type": "arrow",
+                    "placement": "center-mid",
+                    "color": "#64748B"
+                },
+                {
+                    "type": "text",
+                    "text": "WHAT COULD YOU DO TO UNITE PEOPLE?",
+                    "placement": "right",
+                    "size": "md",
+                    "color": "#1E293B",
+                    "style": "callout"
+                },
+                {
+                    "type": "text",
+                    "text": "TELL US IN THE COMMENTS",
+                    "placement": "bottom",
+                    "size": "sm",
+                    "color": "#2563EB",
+                    "style": "callout"
+                }
+            ]
+        }
+    ]
+}

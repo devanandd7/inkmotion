@@ -203,7 +203,12 @@ object IconifyRepository {
         "helmet" to listOf("military-helmet"),
         "general" to listOf("military-medal"),
         "chain" to listOf("broken-chain"),
-        "heartbreak" to listOf("broken-heart")
+        "heartbreak" to listOf("broken-heart"),
+        "candle" to listOf("candle"),
+        "memory" to listOf("candle"),
+        "theatre" to listOf("performing-arts"),
+        "theater" to listOf("performing-arts"),
+        "drama" to listOf("performing-arts")
     )
 
     private val SAFE_ALLOWLIST: Set<String> by lazy {
