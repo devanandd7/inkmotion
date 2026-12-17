@@ -55,3 +55,10 @@ Replaced slide onboarding with in-UI coach-mark pointing tour (spotlights real b
 - **Date:** 2026-12-17
 - **Release Notes:**
 Whiteboard animation upgrade: rectangular photo cards replace circular portrait frames, marker highlighter swipes replace oval circle highlights, natural hand travel and eased strokes, eraser wipe scene transitions, paper-grain background, higher-contrast text, subject-wise teaching structure for Math, Physics, Chemistry, Biology and History, and richer Wikipedia image/fact/source credit integration.
+
+## Release: 1.0.7
+- **Version Code:** `8`
+- **Track:** Production (promote / upload)
+- **Date:** 2026-12-18
+- **Release Notes:**
+Applied the Abraham Lincoln v2 storyboard style to every generated whiteboard video: airy 3-col-flow / 2-panel / 2x2-grid / wide-visual layout rotation, highlighter headline, fixed caption and callout colours, crisp short narration, real Wikipedia photo cards, Timeline Recap and Your Turn ending scenes. Removed the old highlight-beat markers completely. Added the 14-scene Lincoln v2 demo for comparison.

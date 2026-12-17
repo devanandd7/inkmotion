@@ -3,15 +3,21 @@
 **App:** InkMotion — AI Whiteboard Video
 **Package:** `com.primadex.drawingandstory`
 **Developer:** Primadex (`primadex.online@gmail.com`)
-**Release:** `1.0.6` (versionCode `7`)
+**Release:** `1.0.7` (versionCode `8`)
 **AAB:** `app/build/outputs/bundle/release/app-release.aab`
-**Last updated:** 2026-12-17
+**Last updated:** 2026-12-18
 
 ---
 
 ## 0. What changed
 
-### 1.0.6 (v7) — latest
+### 1.0.7 (v8) — latest
+- **Abraham Lincoln v2 storyboard style for every generated video** (DeepSeek cloud, offline Gemma and single-shot fallback): layout rotation `3-col-flow` / `2-panel` / `2x2-grid` / `wide-visual` (never the same layout twice in a row), `lg` + `highlight` ALL-CAPS scene headline, `sm` + `bold` captions with fixed v2 colours, `sm` + `callout` bottom takeaway, `md` + `callout` right panel, real Wikipedia photo/portrait cards, **Timeline Recap** (`QUICK RECAP` + timeline) and **Your Turn** (`openmoji:thinking-face`) ending scenes.
+- **Highlight-beat feature removed completely:** generated JSON has no `beats`, `highlightTarget`, `highlightWord`, `anim`, `id` or `camera`; renderer no longer draws yellow marker swipes or dims other elements, so even old saved videos render clean.
+- **Demo 2 added:** bundled `demos/abraham_lincoln_story_2.json` (14 scenes) as `History 3m: Lincoln (v2)` to compare with Demo 1.
+- **JSON output matches the v2 demo shape:** fixed colour rules (3-col-flow captions `#2563EB / #059669 / #7C3AED` + `#1E293B` bottom; 2x2-grid `#2563EB / #059669 / #1E293B / #DC2626` left-aligned; icons/photos/portraits carry no colour; map/timeline `#2563EB`; arrows `#64748B`).
+
+### 1.0.6 (v7)
 - **Whiteboard animation upgrade:** circular portrait frame removed → hand-drawn **rectangular photo card** (rounded corners, soft shadow, left→right wipe); `circle_loop` oval highlights & TOC oval removed → translucent **marker highlighter swipe** + active-chapter accent bar + underline callouts.
 - **Real whiteboard feel:** lifted-hand travel gaps between strokes, ease-in-out per stroke, tapered marker pressure, **eraser wipe scene transitions**, subtle paper grain + vignette background.
 - **Contrast:** text auto-darkened for ≥4.5:1 contrast on white; pastel highlighter palette behind text (yellow/mint/sky/peach/pink); formula "equation card" frame.
@@ -49,10 +55,10 @@
   RevenueCat webhook auth secret, DeepSeek admin keys.
 
 **Rotate leaked credentials (were present in earlier test APKs v4 / v5):**
-- [ ] DeepSeek platform → API Keys → delete old key, create new → update `.env` + Worker secret
-      `DEEPSEEK_API_KEY` (or admin key in `inkmotion_api_keys`).
-- [ ] MongoDB Atlas → Database Access → change password for the `inkmotionlogs001` cluster user →
-      update `.env`. Direct device Mongo upload is disabled in release builds.
+- [x] DeepSeek platform → API Keys → old key deleted, new key created → updated `.env` + Worker secret
+      `DEEPSEEK_API_KEY` (verified with a live cloud generation).
+- [x] MongoDB Atlas → Database Access → password changed for the `inkmotionlogs001` cluster user →
+      updated `.env`. Direct device Mongo upload is disabled in release builds.
 
 **CRITICAL database fix — run in Supabase SQL Editor (project `elnuqpygkubwwztvbcaq`):**
 The public RPC functions (`grant_seconds`, `reserve_seconds`, `settle_seconds`) were executable by
@@ -71,6 +77,10 @@ grant execute on function public.settle_seconds(uuid, text, bigint, integer, int
 ```
 
 RLS on all `public` tables is enabled and write policies are restricted to own profile only — verified OK.
+
+**Status (verified 2026-12-18):** the SQL above was applied — `has_function_privilege` shows
+`anon` and `authenticated` EXECUTE = `false` for `grant_seconds`, `reserve_seconds`,
+`settle_seconds`, `handle_new_user` and `rls_auto_enable`; `service_role` keeps access.
 
 ---
 
@@ -322,10 +332,10 @@ SELECT public.grant_seconds(
    "InkMotion requires sign-in. Use the demo account above. Offline Gemma 4 E2B videos are
    free; Cloud DeepSeek uses the 900 demo seconds. Pro packs are purchasable via Google Play."
 
-> Note: an unconfirmed auth user `play.reviewer@primadex.online` was created during setup
-> (0 seconds, email not confirmed). Either confirm it in Supabase Dashboard, set a new
-> password for it, and run the `grant_seconds` SQL above with its UUID, or delete it and
-> create a fresh demo account.
+> Note: the demo reviewer account `play.reviewer@primadex.online` is email-confirmed and has
+> demo Pro seconds granted (over 1 hour still remaining). Its password is kept outside git —
+> enter it only in Play Console → App access. If the balance ever runs low, re-run the
+> `grant_seconds` SQL above with its UUID.
 
 ---
 
@@ -333,11 +343,11 @@ SELECT public.grant_seconds(
 
 1. **Organizational account:** No 12-testers / 14-days closed-testing requirement. You can go
    from Internal testing directly to Production.
-2. **New AAB required here:** Code changed since 1.0.3 (versionCode 4), so upload the new
-   `app-release.aab` (`versionCode 5`, `versionName 1.0.4`).
-   - *Promote vs new upload:* Promote the existing release only if the `.aab` is unchanged.
-     Since we bumped `versionCode` to 5 and added consent/onboarding/account-deletion/billing
-     hardening, upload the **new** AAB.
+2. **New AAB required here:** Code changed since 1.0.6 (versionCode 7) — new v2 storyboard style
+   and highlight-beat removal — so upload the new `app-release.aab` (`versionCode 8`,
+   `versionName 1.0.7`).
+   - *Promote vs new upload:* Promote an existing release only if the `.aab` is unchanged.
+     Upload the **new** AAB for 1.0.7.
 3. **Internal testing:** Create a new release on Internal testing track, upload AAB, add release
    notes, roll out. Install via the opt-in link and verify all checks in Section 8 (use a
    non-license-tester Google account for a real-like purchase check).
@@ -354,12 +364,13 @@ SELECT public.grant_seconds(
 7. **Release notes (Play Console, ≤ 500 chars):**
 
 ```
-What's new in 1.0.4:
-• New first-launch Terms & Privacy consent
-• Bilingual (English + Hindi) step-by-step onboarding guide
-• Media permission prompt at app start
-• Faster, more reliable purchase-to-seconds credit
-• In-app Account Deletion + profile legal links
+What's new in 1.0.7:
+• New cleaner whiteboard animation style for all videos
+• Smarter layouts: 3-step flows, side panels, 2x2 grids and big visuals
+• Real Wikipedia photos and portraits used more often
+• Timeline Recap and Your Turn ending scenes
+• More readable frames; moving highlight markers removed
+• New Abraham Lincoln (v2) 14-scene demo to compare styles
 ```
 
 ---
@@ -367,9 +378,9 @@ What's new in 1.0.4:
 ## 8. Pre-Production Checklist
 
 ### Build & signing
-- [x] `versionCode` = 7, `versionName` = "1.0.6"
+- [x] `versionCode` = 8, `versionName` = "1.0.7"
 - [x] Signed release AAB built with upload keystore (`keystore.properties` + `keystores/inkmotion-upload.jks`)
-- [x] `PLAYSTORE_RELEASES.md` updated (append-only)
+- [x] `PLAYSTORE_RELEASES.md` updated (append-only, 1.0.7 entry)
 - [ ] Upload new AAB to Internal testing
 
 ### App UX / legal
@@ -377,8 +388,10 @@ What's new in 1.0.4:
 - [x] English + Hindi in-UI coach-mark pointing tour (replayable from Profile)
 - [x] Media permission dialog on first launch + runtime request
 - [x] Profile links: Terms, Privacy, How to use, Delete Account, Sign Out
-- [x] In-app Account Deletion flow (needs Worker 1.1 deployed)
-- [x] Privacy Policy / Terms / Account Deletion pages live on primadex.online
+- [x] In-app Account Deletion flow (Worker `/v1/account/delete` deployed; returns 401 without token)
+- [x] Privacy Policy / Terms / Account Deletion pages live on primadex.online (HTTP 200)
+- [x] Abraham Lincoln v2 style applied to all generated videos + highlight-beat feature removed (1.0.7)
+- [x] New 14-scene Abraham Lincoln v2 demo added for comparison
 
 ### Store listing
 - [ ] App icon 512×512 uploaded (you have this)
@@ -400,9 +413,11 @@ What's new in 1.0.4:
 ### Billing / backend (critical)
 - [x] Worker deployed with `/v1/account/delete` (Section 1.1)
 - [x] `REVENUECAT_SECRET_API_KEY` secret added to Worker & verified (`verified_via: "revenuecat_api"`)
-- [ ] Supabase RPC privilege fix SQL run (Section 0.1) **← CRITICAL**
-- [ ] DeepSeek API key + MongoDB Atlas password rotated (Section 0.1)
-- [ ] RevenueCat: 3 products → **Consumable**, webhook URL + Authorization header verified
+- [x] Supabase RPC privilege fix SQL run (Section 0.1) — verified: anon/authenticated EXECUTE = false
+- [x] DeepSeek API key + MongoDB Atlas password rotated (Section 0.1) — old keys removed
+- [x] Worker `/health` returns ok; `/v1/account/delete` & `/v1/wallet/balance` return 401 without token
+- [x] Live cloud generation + instant seconds billing verified with the new keys (3-min video charged 180s)
+- [ ] RevenueCat: 3 products → **Consumable**, webhook URL + Authorization header verified (Worker secret set; TEST event returned 200 — confirm the same value in RevenueCat Dashboard)
 - [ ] Play Console: 3 in-app products Active at ₹49 / ₹99 / ₹149
 - [ ] Test purchase (each pack) → seconds appear instantly in wallet
 - [ ] Repeat purchase of same pack → credits again
