@@ -39,6 +39,11 @@ object StorytellingPipeline {
         return "#2563EB" to "#1E293B"
     }
 
+    private fun buildMediaLibraryText(media: List<WikiMediaItem>): String {
+        if (media.isEmpty()) return ""
+        return media.joinToString("\n") { "${it.id}: ${it.caption.take(80)} => ${it.fileTitle}" }
+    }
+
     private fun buildCredits(grounded: GroundedBrief): List<AssetCredit> {
         val credits = mutableListOf(
             AssetCredit("Fluent Emoji Flat", "Microsoft Corporation", "MIT", "https://github.com/microsoft/fluentui-emoji"),
@@ -689,6 +694,7 @@ object StorytellingPipeline {
         } else {
             "None (conceptual/motivational or general topic)."
         }
+        val mediaText = buildMediaLibraryText(grounded.media)
 
         val system = """
             You are a Whiteboard Video Storytelling Blueprint Architect.
@@ -711,7 +717,7 @@ object StorytellingPipeline {
                 {
                   "title": "Chapter 1",
                   "template": "split_compare" | "2x2_quadrant" | "timeline_pan" | "formula_derivation" | "itemized_math",
-                  "visualType": "icon" | "portrait" | "map" | "bioicon" | "molecule" | "formula" | "timeline",
+                  "visualType": "icon" | "portrait" | "photo" | "map" | "bioicon" | "molecule" | "formula" | "timeline",
                   "takeaway": "One crisp takeaway sentence"
                 }
               ],
@@ -720,6 +726,7 @@ object StorytellingPipeline {
             Rules:
             - Generate EXACTLY $chapterCount distinct, progressive chapter(s) in "chapters" so the full ${target.seconds / 60}-minute (~${target.targetWords} spoken words) video covers the topic in deep, structured detail.
             - Always keep "theme" as "dot_grid" (clean constant white whiteboard).
+            - Use "visualType": "photo" with a value copied from the Grounded Wikimedia Photo Library (or a clear Wikipedia article title like "White House") whenever a real photo fits the chapter better than an icon.
         """.trimIndent()
 
         val user = """
@@ -728,6 +735,9 @@ object StorytellingPipeline {
 
             Grounded Wikipedia Facts:
             $factsText
+
+            Grounded Wikimedia Photo Library (for visualType "photo" copy the exact File: title after =>):
+            ${mediaText.ifBlank { "None" }}
 
             Target Duration: ${target.seconds}s (${target.seconds / 60} min, ~$chapterCount chapters, ~${target.targetWords} total spoken words).
             Return valid JSON only.
@@ -885,6 +895,7 @@ object StorytellingPipeline {
         }
 
         val factsList = grounded.facts.joinToString("\n") { "${it.id}: ${it.claim}" }
+        val mediaList = buildMediaLibraryText(grounded.media)
 
         val system = """
             You are directing Chapter ${chapter.index + 1}/${blueprint.chapters.size}: "${chapter.title}" for a ${target.seconds / 60}-minute whiteboard explainer video.
@@ -903,9 +914,9 @@ object StorytellingPipeline {
                   "title": "SHORT SCENE HEADING",
                   "narration": "3 to 5 clear spoken sentences (~$wordsPerScene words) explaining the concept, concrete example, and why it matters.",
                   "camera": {"action": "zoom_in" | "pan_to" | "zoom_out" | "hold", "target": "canvas" | "el1"},
-                  "visual": {"id": "el1", "type": "${chapter.visualType}" | "icon" | "portrait" | "map" | "bioicon" | "molecule" | "formula" | "timeline", "value": "search keyword / name / LaTeX / SMILES", "anim": "hand_draw" | "pop_scale" | "top_down_wipe"},
+                  "visual": {"id": "el1", "type": "${chapter.visualType}" | "icon" | "portrait" | "photo" | "map" | "bioicon" | "molecule" | "formula" | "timeline", "value": "search keyword / name / Wikipedia article title / File: title / LaTeX / SMILES", "anim": "hand_draw" | "pop_scale" | "top_down_wipe"},
                   "steps": [
-                    {"id": "st1", "type": "icon" | "bioicon" | "number", "icon": "keyword", "caption": "2-4 WORD CAPTION", "anim": "pop_scale" | "slide_in" | "hand_draw" | "number_counter", "numberValue": 0, "prefix": "", "suffix": ""}
+                    {"id": "st1", "type": "icon" | "photo" | "bioicon" | "number", "icon": "keyword or Wikipedia/File query", "caption": "2-4 WORD CAPTION", "anim": "pop_scale" | "slide_in" | "hand_draw" | "number_counter", "numberValue": 0, "prefix": "", "suffix": ""}
                   ],
                   "beats": [
                     {"triggerWord": "word_for_el1", "target": "el1", "anim": "circle_loop"},
@@ -923,6 +934,7 @@ object StorytellingPipeline {
             - Total spoken words across this chapter's $scenesPerChapter scenes MUST be around $wordsPerChapter words (~$wordsPerScene words per scene). Do NOT write brief 1-sentence summaries!
             - Keep 60-70% of canvas airy: max 2 icons per scene, labels max 2-5 words. Provide 2-3 clear "steps" captions for sequential focus.
             - Use "number" + "number_counter" ONLY for verified dates/numbers explicitly grounded in Facts or Topic (never guess birth years or statistics!).
+            - REAL PHOTOS: When the Photo Library below has a matching image (person, building, document, event, place), prefer type "photo" with "icon"/"value" = the exact File: title shown after => (or a clear Wikipedia article title like "White House", "Gettysburg Address"). Use "icon" only when no real photo fits.
             - Set sequential "triggerWord" entries from real words in "narration" every 3-4 seconds so highlights move from Left -> Right -> Bottom without freezing.
         """.trimIndent()
 
@@ -933,6 +945,10 @@ object StorytellingPipeline {
             append("User Topic/Notes: ").append(topicOrScript.take(1500)).append('\n')
             if (factsList.isNotBlank()) {
                 append("Facts:\n").append(factsList).append('\n')
+            }
+            if (mediaList.isNotBlank()) {
+                append("Wikimedia Photo Library (use type \"photo\", value = exact File: title after =>):\n")
+                    .append(mediaList).append('\n')
             }
             if (!continuationHint.isNullOrBlank()) {
                 append("\nFIX / EXPAND REQUIREMENT: ").append(continuationHint).append('\n')
@@ -1397,7 +1413,7 @@ object StorytellingPipeline {
                 } else {
                     items.add(
                         StoryItem(
-                            type = if (layoutMode == "hero_bullets") "text" else if (stType in listOf("bioicon", "portrait", "map", "molecule", "formula")) stType else "icon",
+                            type = if (layoutMode == "hero_bullets") "text" else if (stType in listOf("bioicon", "portrait", "photo", "map", "molecule", "formula")) stType else "icon",
                             id = stId,
                             icon = if (layoutMode == "hero_bullets") null else st.str("icon", "check"),
                             text = if (layoutMode == "hero_bullets") stCap else null,
@@ -1576,6 +1592,7 @@ object StorytellingPipeline {
         labelOverride: String = ""
     ): StoryItem = when (type) {
         "portrait" -> StoryItem(type = "portrait", id = id, icon = value, label = labelOverride, placement = placement, color = colorHex, anim = anim)
+        "photo" -> StoryItem(type = "photo", id = id, icon = value, label = labelOverride, placement = placement, color = colorHex, anim = anim)
         "map" -> StoryItem(type = "map", id = id, icon = value, label = labelOverride, placement = placement, color = colorHex, anim = anim)
         "bioicon" -> StoryItem(type = "bioicon", id = id, icon = value, label = labelOverride, placement = placement, color = colorHex, anim = anim)
         "molecule" -> StoryItem(type = "molecule", id = id, text = value, label = labelOverride, placement = placement, color = colorHex, anim = anim)

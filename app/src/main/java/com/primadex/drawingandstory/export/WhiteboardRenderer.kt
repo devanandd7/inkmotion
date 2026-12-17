@@ -220,6 +220,39 @@ object WhiteboardSceneBuilder {
                     accentColor = parseColor(item.color, 0xFF2563EB.toInt())
                 )
             }
+            "photo" -> {
+                // Real Wikipedia/Wikimedia photo card (buildings, documents, events, people) with caption
+                val query = (item.icon ?: item.label ?: "").trim()
+                val caption = (item.label ?: "").trim()
+                val hasCaption = caption.isNotEmpty() && item.placement != "mid-wide" && item.placement != "center-mid"
+                val baseBox = placementBox(item.placement, width, height, 0.70f)
+                val cardBox = if (hasCaption) {
+                    RectF(baseBox.left, baseBox.top, baseBox.right, baseBox.bottom - 32f)
+                } else baseBox
+                val accent = parseColor(item.color, 0xFF2563EB.toInt())
+                val card = com.primadex.drawingandstory.story.DomainAssetsRepository.buildPhotoCardStrokes(
+                    context = context,
+                    query = query,
+                    targetBox = cardBox,
+                    accentColor = accent
+                )
+                if (card != null) {
+                    if (hasCaption) {
+                        val lblBox = RectF(baseBox.left, baseBox.bottom - 28f, baseBox.right, baseBox.bottom + 2f)
+                        card + buildUnicodeTextReveal(caption, lblBox, "sm", INK, "center", width, height)
+                    } else card
+                } else {
+                    buildIconifyItem(
+                        context = context,
+                        query = query.ifBlank { caption },
+                        label = caption,
+                        placement = item.placement,
+                        fallbackColor = accent,
+                        width = width,
+                        height = height
+                    )
+                }
+            }
             "bioicon" -> buildSvgDataItem(
                 svg = com.primadex.drawingandstory.story.DomainAssetsRepository.resolveBioiconSvg(
                     context,

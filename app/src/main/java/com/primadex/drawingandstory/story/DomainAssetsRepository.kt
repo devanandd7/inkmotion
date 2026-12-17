@@ -649,7 +649,118 @@ object DomainAssetsRepository {
         return emptyList()
     }
 
+    // -------------------- 3b. GENERAL WIKIPEDIA / WIKIMEDIA PHOTO RESOLVER --------------------
+
+    private val photoBitmapCache = ConcurrentHashMap<String, Bitmap>()
+
+    /**
+     * Resolves a real photo bitmap for any Wikipedia/Wikimedia query:
+     * - "White House", "Gettysburg Address", "Emancipation Proclamation" -> Wikipedia lead image
+     * - "File:Abraham_Lincoln_1860.jpg" -> Wikimedia Commons file directly
+     * - "https://..." -> direct download
+     * Cached in memory + disk (photo_cache) so repeated scenes are instant/offline.
+     */
+    fun resolvePhotoBitmap(context: Context, query: String): Bitmap? {
+        val raw = query.trim()
+        if (raw.isEmpty()) return null
+        val q = raw.lowercase()
+        photoBitmapCache[q]?.let { return it }
+
+        // 1) Offline bundled verified portraits
+        val offlineAsset = when {
+            "gandhi" in q || "mahatma" in q || "mohandas" in q || "satyagraha" in q -> "portraits/mahatma_gandhi.jpg"
+            "lincoln" in q || "abraham" in q -> "portraits/abraham_lincoln.jpg"
+            "modi" in q || "narendra" in q -> "portraits/narendra_modi.jpg"
+            "rahul" in q -> "portraits/rahul_gandhi.png"
+            "lalu" in q || "prasad yadav" in q -> "portraits/lalu_yadav.jpg"
+            "kejriwal" in q || "arvind" in q -> "portraits/arvind_kejriwal.jpg"
+            else -> null
+        }
+        if (offlineAsset != null) {
+            try {
+                context.assets.open(offlineAsset).use { stream ->
+                    BitmapFactory.decodeStream(stream)?.let { bmp ->
+                        photoBitmapCache[q] = bmp
+                        return bmp
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+
+        // 2) Disk cache
+        val slug = q.replace(Regex("[^a-z0-9]+"), "_").trim('_').take(80).ifEmpty { "photo" }
+        val cacheFile = File(context.cacheDir, "photo_cache/$slug.img")
+        if (cacheFile.exists() && cacheFile.length() > 500) {
+            BitmapFactory.decodeFile(cacheFile.absolutePath)?.let { bmp ->
+                photoBitmapCache[q] = bmp
+                return bmp
+            }
+        }
+
+        // 3) Resolve image URL
+        val url: String? = try {
+            when {
+                raw.startsWith("http://", true) || raw.startsWith("https://", true) -> raw
+                raw.startsWith("//") -> "https:$raw"
+                raw.startsWith("File:", true) || raw.startsWith("Image:", true) -> {
+                    val fileName = raw.substringAfter(':').trim().replace(' ', '_')
+                    val enc = URLEncoder.encode(fileName, "UTF-8").replace("+", "%20")
+                    "https://commons.wikimedia.org/wiki/Special:FilePath/$enc?width=960"
+                }
+                else -> fetchWikipediaThumbnailUrl(raw)
+            }
+        } catch (t: Throwable) {
+            Log.w("DomainAssets", "photo url error for '$raw': ${t.message}")
+            null
+        }
+        if (url.isNullOrBlank()) {
+            Log.w("DomainAssets", "photo url null for '$raw'")
+            return null
+        }
+        return try {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "InkMotionApp/1.0 (https://github.com/devanandd7/inkmotion)")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    Log.w("DomainAssets", "photo http ${resp.code} for '$raw' url=$url")
+                    return null
+                }
+                val bytes = resp.body.bytes()
+                if (bytes.size <= 500) {
+                    Log.w("DomainAssets", "photo too small for '$raw' bytes=${bytes.size}")
+                    return null
+                }
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                if (bmp == null) {
+                    Log.w("DomainAssets", "photo decode failed for '$raw' bytes=${bytes.size}")
+                    return null
+                }
+                cacheFile.parentFile?.mkdirs()
+                cacheFile.writeBytes(bytes)
+                photoBitmapCache[q] = bmp
+                bmp
+            }
+        } catch (t: Throwable) {
+            Log.w("DomainAssets", "photo fetch error for '$raw': ${t.javaClass.simpleName} ${t.message}")
+            null
+        }
+    }
+
+    fun buildPhotoCardStrokes(
+        context: Context,
+        query: String,
+        targetBox: RectF,
+        accentColor: Int
+    ): List<InkStroke>? {
+        val bmp = resolvePhotoBitmap(context, query) ?: return null
+        return convertPortraitBitmapToWhiteboard(bmp, targetBox, accentColor)
+    }
+
     private fun resolvePortraitBitmap(context: Context, personQuery: String): Bitmap? {
+        // Prefer the generalized photo resolver (handles offline portraits, cache, wiki, File: titles & URLs)
+        resolvePhotoBitmap(context, personQuery)?.let { return it }
         val q = personQuery.lowercase().trim()
         bitmapCache[q]?.let { return it }
 
@@ -757,10 +868,13 @@ object DomainAssetsRepository {
                 if (typeStr == "disambiguation") return null
                 val thumb = obj.optJSONObject("thumbnail")?.optString("source")?.takeIf { it.isNotBlank() }
                 val orig = obj.optJSONObject("originalimage")?.optString("source")?.takeIf { it.isNotBlank() }
-                // Crisp 960px lead photo for the rectangular photo card (keeps memory safe)
-                thumb?.replace(Regex("/(\\d+)px-"), "/960px-") ?: orig
+                // Crisp 960px lead photo for the rectangular photo card (use classic upload CDN, memory safe)
+                thumb?.replace("://thumb.wikimedia.org/", "://upload.wikimedia.org/")
+                    ?.replace(Regex("/(\\d+)px-"), "/960px-")
+                    ?: orig
             }
-        } catch (_: Exception) {
+        } catch (t: Exception) {
+            Log.w("DomainAssets", "wiki summary thumb failed: ${t.javaClass.simpleName} ${t.message}")
             null
         }
     }
@@ -775,8 +889,8 @@ object DomainAssetsRepository {
         targetBox: RectF,
         accentColor: Int
     ): List<InkStroke> {
-        // Card aspect follows the source image (portrait-ish card, clamped)
-        val srcAspect = (src.width.toFloat() / src.height.coerceAtLeast(1)).coerceIn(0.72f, 1.0f)
+        // Card aspect follows the source image (portraits ~0.72-1.0, landscapes/buildings up to ~1.7)
+        val srcAspect = (src.width.toFloat() / src.height.coerceAtLeast(1)).coerceIn(0.72f, 1.7f)
         val maxH = targetBox.height() * 0.94f
         val maxW = targetBox.width() * 0.94f
         var cardH = maxH

@@ -6,6 +6,13 @@ import okhttp3.Request
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
+data class WikiMediaItem(
+    val id: String,
+    val fileTitle: String,
+    val caption: String,
+    val url: String
+)
+
 data class GroundedBrief(
     val topic: String,
     val isFactual: Boolean,
@@ -14,7 +21,8 @@ data class GroundedBrief(
     val sourceUrl: String? = null,
     val imageUrl: String? = null,
     val imageAuthor: String? = null,
-    val imageLicense: String? = null
+    val imageLicense: String? = null,
+    val media: List<WikiMediaItem> = emptyList()
 )
 
 /**
@@ -101,10 +109,72 @@ object FactGrounder {
                     sourceUrl = canonicalUrl,
                     imageUrl = thumbUrl,
                     imageAuthor = "Wikipedia / Wikimedia Commons",
-                    imageLicense = "CC BY-SA 4.0 / Public Domain"
+                    imageLicense = "CC BY-SA 4.0 / Public Domain",
+                    media = fetchMediaList(lang, pageTitle)
                 )
             }
         }.getOrNull()
+    }
+
+    /**
+     * Extracts the topic's real photo gallery from the Wikipedia REST media-list endpoint
+     * (e.g., Abraham Lincoln article -> portraits, Civil War photos, Gettysburg photo, etc.)
+     * so the whiteboard can use real Wikimedia photos instead of generic icons.
+     */
+    private fun fetchMediaList(lang: String, pageTitle: String): List<WikiMediaItem> {
+        val slug = URLEncoder.encode(pageTitle.replace(' ', '_'), "UTF-8").replace("+", "%20")
+        val url = "https://$lang.wikipedia.org/api/rest_v1/page/media-list/$slug"
+        return runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "InkMotionApp/1.0 (https://github.com/devanandd7/inkmotion)")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val root = JsonParser.parseString(resp.body.string()).asJsonObject
+                val items = root.getAsJsonArray("items") ?: return@use emptyList()
+                val out = mutableListOf<WikiMediaItem>()
+                for (el in items) {
+                    val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+                    if (o.get("type")?.asString != "image") continue
+                    val fileTitle = o.get("title")?.asString.orEmpty().trim()
+                    if (fileTitle.isBlank() || fileTitle.endsWith(".svg", ignoreCase = true)) continue
+                    val cap = o.getAsJsonObject("caption")?.get("text")?.asString?.trim().orEmpty()
+                    val srcset = o.getAsJsonArray("srcset")
+                    var bestUrl = ""
+                    var bestRank = -1
+                    srcset?.forEach { sEl ->
+                        val sObj = sEl.takeIf { it.isJsonObject }?.asJsonObject ?: return@forEach
+                        val src = sObj.get("src")?.asString.orEmpty()
+                        val scale = sObj.get("scale")?.asString.orEmpty()
+                        val rank = when (scale) {
+                            "2x" -> 3
+                            "1.5x" -> 2
+                            else -> 1
+                        }
+                        if (src.isNotBlank() && rank > bestRank) {
+                            bestRank = rank
+                            bestUrl = src
+                        }
+                    }
+                    if (bestUrl.startsWith("//")) bestUrl = "https:$bestUrl"
+                    if (bestUrl.isBlank()) continue
+                    val fallbackCaption = fileTitle.removePrefix("File:")
+                        .substringBeforeLast('.')
+                        .replace('_', ' ')
+                    out.add(
+                        WikiMediaItem(
+                            id = "m${out.size + 1}",
+                            fileTitle = fileTitle,
+                            caption = cap.ifBlank { fallbackCaption },
+                            url = bestUrl
+                        )
+                    )
+                    if (out.size >= 12) break
+                }
+                out
+            }
+        }.getOrDefault(emptyList())
     }
 
     private fun resolveWikipediaTitle(query: String, lang: String = "en"): String? {

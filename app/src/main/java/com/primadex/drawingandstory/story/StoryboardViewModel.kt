@@ -1825,10 +1825,10 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                     StoryItem(type = "portrait", icon = "Abraham Lincoln", label = "Lincoln", placement = "c3-1-icon"),
                     StoryItem(type = "text", text = "1. ELECTED IN 1860", placement = "c3-1-cap", size = "sm", color = "#2563EB", style = "bold"),
                     StoryItem(type = "arrow", placement = "c3-arrow-1", color = "#64748B"),
-                    StoryItem(type = "icon", icon = "openmoji:classical-building", label = "white house", placement = "c3-2-icon"),
+                    StoryItem(type = "photo", icon = "White House", label = "white house", placement = "c3-2-icon", color = "#2563EB"),
                     StoryItem(type = "text", text = "2. FACED SECESSION", placement = "c3-2-cap", size = "sm", color = "#D97706", style = "handwritten"),
                     StoryItem(type = "arrow", placement = "c3-arrow-2", color = "#64748B"),
-                    StoryItem(type = "icon", icon = "openmoji:balance-scale", label = "constitution", placement = "c3-3-icon"),
+                    StoryItem(type = "photo", icon = "United States Constitution", label = "constitution", placement = "c3-3-icon", color = "#059669"),
                     StoryItem(type = "text", text = "3. DEFENDED THE UNION", placement = "c3-3-cap", size = "sm", color = "#059669", style = "bold"),
                     StoryItem(type = "text", text = "A HOUSE DIVIDED AGAINST ITSELF CANNOT STAND", placement = "bottom", size = "sm", color = "#334155", style = "italic")
                 )
@@ -1869,7 +1869,7 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                 narration = "On January first, eighteen sixty-three, Lincoln signed the historic Emancipation Proclamation. It declared millions of enslaved people forever free and transformed the war into a moral battle for human liberty.",
                 items = listOf(
                     StoryItem(type = "text", text = "1863: EMANCIPATION PROCLAMATION", placement = "top", size = "lg", color = "#059669", style = "highlight"),
-                    StoryItem(type = "icon", icon = "openmoji:scroll", label = "decree", placement = "c3-1-icon"),
+                    StoryItem(type = "photo", icon = "Emancipation Proclamation", label = "decree", placement = "c3-1-icon", color = "#2563EB"),
                     StoryItem(type = "text", text = "1. EXECUTIVE ORDER", placement = "c3-1-cap", size = "sm", color = "#2563EB", style = "bold"),
                     StoryItem(type = "arrow", placement = "c3-arrow-1", color = "#64748B"),
                     StoryItem(type = "icon", icon = "openmoji:broken-chain", label = "freedom", placement = "c3-2-icon"),
@@ -1899,7 +1899,7 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                 narration = "In eighteen sixty-five, Lincoln fought tirelessly to pass the Thirteenth Amendment through Congress, permanently abolishing slavery across the entire nation before the Civil War finally ended at Appomattox.",
                 items = listOf(
                     StoryItem(type = "text", text = "1865: 13TH AMENDMENT & PEACE", placement = "top", size = "lg", color = "#059669", style = "callout"),
-                    StoryItem(type = "icon", icon = "openmoji:classical-building", label = "congress", placement = "c3-1-icon"),
+                    StoryItem(type = "photo", icon = "United States Capitol", label = "congress", placement = "c3-1-icon", color = "#2563EB"),
                     StoryItem(type = "text", text = "1. PASSED CONGRESS", placement = "c3-1-cap", size = "sm", color = "#2563EB", style = "bold"),
                     StoryItem(type = "arrow", placement = "c3-arrow-1", color = "#64748B"),
                     StoryItem(type = "icon", icon = "openmoji:check-mark-button", label = "law", placement = "c3-2-icon"),
@@ -1964,10 +1964,10 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                     StoryItem(type = "portrait", icon = "Abraham Lincoln", label = "Lincoln", placement = "c3-1-icon"),
                     StoryItem(type = "text", text = "1. ELECTED IN 1860", placement = "c3-1-cap", size = "sm", color = "#2563EB", style = "bold"),
                     StoryItem(type = "arrow", placement = "c3-arrow-1", color = "#64748B"),
-                    StoryItem(type = "icon", icon = "openmoji:classical-building", label = "white house", placement = "c3-2-icon"),
+                    StoryItem(type = "photo", icon = "White House", label = "white house", placement = "c3-2-icon", color = "#2563EB"),
                     StoryItem(type = "text", text = "2. FACED CRISIS", placement = "c3-2-cap", size = "sm", color = "#D97706", style = "handwritten"),
                     StoryItem(type = "arrow", placement = "c3-arrow-2", color = "#64748B"),
-                    StoryItem(type = "icon", icon = "openmoji:balance-scale", label = "law", placement = "c3-3-icon"),
+                    StoryItem(type = "photo", icon = "United States Constitution", label = "law", placement = "c3-3-icon", color = "#059669"),
                     StoryItem(type = "text", text = "3. SAVED THE UNION", placement = "c3-3-cap", size = "sm", color = "#059669", style = "bold"),
                     StoryItem(type = "text", text = "UNITY AND CONSTITUTION ABOVE ALL", placement = "bottom", size = "sm", color = "#334155", style = "italic")
                 )
@@ -2008,7 +2008,7 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                 narration = "एक जनवरी अट्ठारह सौ तिरसठ को लिंकन ने ऐतिहासिक मुक्ति घोषणा पर हस्ताक्षर किए। इससे लाखों गुलामों को आज़ादी मिली और युद्ध मानव स्वतंत्रता की लड़ाई बन गया।",
                 items = listOf(
                     StoryItem(type = "text", text = "1863: EMANCIPATION PROCLAMATION", placement = "top", size = "lg", color = "#059669", style = "highlight"),
-                    StoryItem(type = "icon", icon = "openmoji:scroll", label = "decree", placement = "c3-1-icon"),
+                    StoryItem(type = "photo", icon = "Emancipation Proclamation", label = "decree", placement = "c3-1-icon", color = "#2563EB"),
                     StoryItem(type = "text", text = "1. HISTORIC ORDER", placement = "c3-1-cap", size = "sm", color = "#2563EB", style = "bold"),
                     StoryItem(type = "arrow", placement = "c3-arrow-1", color = "#64748B"),
                     StoryItem(type = "icon", icon = "openmoji:broken-chain", label = "freedom", placement = "c3-2-icon"),
