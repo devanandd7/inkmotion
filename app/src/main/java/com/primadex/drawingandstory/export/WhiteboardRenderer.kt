@@ -514,7 +514,10 @@ object WhiteboardSceneBuilder {
             return buildUnicodeTextReveal(trimmed, box, sizeKey, inkColor, align, width, height)
         }
 
+        // StrokeFont has no '&' glyph; convert to readable AND / + so words never disappear
         val clean = trimmed.uppercase()
+            .replace(Regex("\\s*&\\s*"), " AND ")
+            .replace("&", "+")
         val unitScale = min(width / 820f, height / 480f).coerceIn(0.6f, 1.85f)
         var charH = (when (sizeKey) {
             "lg" -> 22f
@@ -1182,8 +1185,8 @@ object WhiteboardDraw {
                         }
                     }
                     for (layer in stroke.fillLayers) {
-                        fillPaint.color = layer.color
-                        fillPaint.alpha = (255 * dimAlphaFactor).toInt()
+                        fillPaint.color = layer.color and 0x00FFFFFF
+                        fillPaint.alpha = (((layer.color ushr 24) and 0xFF) * dimAlphaFactor).toInt()
                         canvas.drawPath(layer.path, fillPaint)
                     }
                     canvas.restore()

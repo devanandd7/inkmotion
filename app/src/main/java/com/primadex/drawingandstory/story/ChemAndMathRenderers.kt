@@ -101,9 +101,14 @@ object ChemAndMathRenderers {
                     color = Color.parseColor("#64748B"),
                     width = 2.2f,
                     fillLayers = listOf(
-                        SvgFillLayer(cardPath, Color.argb(24, 100, 116, 139), cardRect)
+                        SvgFillLayer(cardPath, Color.argb(22, 100, 116, 139), cardRect)
                     ),
                     revealBounds = cardRect
+                ),
+                InkStroke(
+                    points = framePts,
+                    color = Color.parseColor("#64748B"),
+                    width = 2.0f
                 ),
                 InkStroke(
                     points = listOf(PointF(dest.left, dest.centerY()), PointF(dest.right, dest.centerY())),

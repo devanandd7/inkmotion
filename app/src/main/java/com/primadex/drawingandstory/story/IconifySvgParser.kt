@@ -67,7 +67,14 @@ object IconifySvgParser {
         val nonDrawableTags = setOf("defs", "clippath", "mask", "symbol", "lineargradient", "radialgradient", "pattern", "filter", "style", "title", "desc")
         var ignoredDepth = 0
 
-        val wrappedXml = "<svg>${svg.body}</svg>"
+        // Declare common SVG/Inkscape namespace prefixes so real-world SVGs (bioicons etc.) parse cleanly
+        val wrappedXml = "<svg xmlns=\"http://www.w3.org/2000/svg\" " +
+            "xmlns:xlink=\"http://www.w3.org/1999/xlink\" " +
+            "xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\" " +
+            "xmlns:sodipodi=\"http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd\" " +
+            "xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" " +
+            "xmlns:cc=\"http://creativecommons.org/ns#\" " +
+            "xmlns:dc=\"http://purl.org/dc/elements/1.1/\">${svg.body}</svg>"
         try {
             val parser = Xml.newPullParser()
             parser.setInput(StringReader(wrappedXml))
