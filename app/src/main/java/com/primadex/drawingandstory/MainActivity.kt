@@ -138,9 +138,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.primadex.drawingandstory.auth.InkMotionAuthSheet
+import com.primadex.drawingandstory.auth.InkMotionFilePermissionDialog
+import com.primadex.drawingandstory.auth.InkMotionLegalPrefs
 import com.primadex.drawingandstory.auth.InkMotionProfileSheet
 import com.primadex.drawingandstory.auth.InkMotionSubscriptionSheet
+import com.primadex.drawingandstory.auth.InkMotionTermsConsentDialog
 import com.primadex.drawingandstory.auth.SupabaseAuthManager
+import com.primadex.drawingandstory.onboarding.InkMotionOnboardingScreen
 import com.primadex.drawingandstory.export.ExportViewModel
 import com.primadex.drawingandstory.export.ItemPreviewRenderer
 import com.primadex.drawingandstory.export.PiperVoice
@@ -198,6 +202,21 @@ private val TextMain = Color(0xFFF3F4F6)
 private val TextMuted = Color(0xFF9CA3AF)
 private val AccentSky = Color(0xFF38BDF8)
 
+/**
+ * Explicit, deterministic startup gate:
+ * Terms consent -> File/media permissions -> Onboarding guide -> Main app.
+ * Every transition is derived from persisted prefs (no implicit/hidden state).
+ */
+private enum class StartupGateStage { TERMS, PERMISSIONS, ONBOARDING, READY }
+
+private fun resolveStartupStage(context: Context): StartupGateStage = when {
+    !InkMotionLegalPrefs.isTermsAccepted(context) -> StartupGateStage.TERMS
+    !InkMotionLegalPrefs.hasShownFilePermissionPrompt(context) && !InkMotionLegalPrefs.hasMediaAccess(context) ->
+        StartupGateStage.PERMISSIONS
+    !InkMotionLegalPrefs.isOnboardingSeen(context) -> StartupGateStage.ONBOARDING
+    else -> StartupGateStage.READY
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InkMotionGeminiApp() {
@@ -208,6 +227,54 @@ fun InkMotionGeminiApp() {
     val exportState by exportVm.state.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    // ---- Startup gate: Terms -> Permissions -> Onboarding -> Main app ----
+    var startupStage by remember { mutableStateOf(resolveStartupStage(context)) }
+    var replayOnboarding by rememberSaveable { mutableStateOf(false) }
+    val startupPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        startupStage = resolveStartupStage(context)
+    }
+
+    if (startupStage != StartupGateStage.READY) {
+        when (startupStage) {
+            StartupGateStage.TERMS -> InkMotionTermsConsentDialog(
+                onAccepted = { startupStage = resolveStartupStage(context) }
+            )
+            StartupGateStage.PERMISSIONS -> InkMotionFilePermissionDialog(
+                onAllowClick = {
+                    InkMotionLegalPrefs.markFilePermissionPromptShown(context)
+                    runCatching {
+                        startupPermissionLauncher.launch(InkMotionLegalPrefs.mediaPermissionsToRequest())
+                    }.onFailure {
+                        startupStage = resolveStartupStage(context)
+                    }
+                },
+                onSkipClick = {
+                    InkMotionLegalPrefs.markFilePermissionPromptShown(context)
+                    startupStage = resolveStartupStage(context)
+                }
+            )
+            StartupGateStage.ONBOARDING -> InkMotionOnboardingScreen(
+                isReplay = false,
+                onFinish = {
+                    InkMotionLegalPrefs.markOnboardingSeen(context)
+                    startupStage = StartupGateStage.READY
+                }
+            )
+            StartupGateStage.READY -> Unit
+        }
+        return
+    }
+
+    if (replayOnboarding) {
+        InkMotionOnboardingScreen(
+            isReplay = true,
+            onFinish = { replayOnboarding = false }
+        )
+        return
+    }
 
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     var drawerTab by rememberSaveable { mutableStateOf(0) }
@@ -237,19 +304,22 @@ fun InkMotionGeminiApp() {
     }
 
     var lastSyncedSupabaseUid by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(signedInUser?.id, storyState.pendingQueue.size, storyState.isLoading) {
+    // Sync wallet only when the signed-in user actually changes.
+    // (Earlier this keyed on isLoading/pendingQueue too, which could race with
+    //  local balance updates after generation and overwrite them with stale data.)
+    LaunchedEffect(signedInUser?.id) {
         val u = signedInUser
         if (u != null) {
-            if (lastSyncedSupabaseUid != u.id) {
-                lastSyncedSupabaseUid = u.id
-                SupabaseAuthManager.syncAccountAndWallet(context)
-            }
+            lastSyncedSupabaseUid = u.id
             if (showAuthSheet) showAuthSheet = false
-            if (storyState.pendingQueue.isNotEmpty() && !storyState.isLoading) {
-                storyboardVm.flushPendingQueue()
-            }
+            SupabaseAuthManager.syncAccountAndWallet(context)
         } else {
             lastSyncedSupabaseUid = null
+        }
+    }
+    LaunchedEffect(signedInUser?.id, storyState.pendingQueue.size, storyState.isLoading) {
+        if (signedInUser != null && storyState.pendingQueue.isNotEmpty() && !storyState.isLoading) {
+            storyboardVm.flushPendingQueue()
         }
     }
 
@@ -1535,6 +1605,8 @@ fun InkMotionGeminiApp() {
                     wallet = authState.wallet,
                     onDismiss = { showProfileSheet = false },
                     onOpenPlans = { showSubscriptionSheet = true },
+                    onOpenHowToUse = { replayOnboarding = true },
+                    onAccountDeleted = { showProfileSheet = false },
                     onSignOut = {
                         showProfileSheet = false
                         scope.launch {

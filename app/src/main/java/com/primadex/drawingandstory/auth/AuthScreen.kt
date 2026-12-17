@@ -27,12 +27,17 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,6 +49,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +66,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -430,11 +437,17 @@ fun InkMotionProfileSheet(
     wallet: UserWalletInfo?,
     onDismiss: () -> Unit,
     onOpenPlans: () -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onOpenHowToUse: () -> Unit = {},
+    onAccountDeleted: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val uriHandler = LocalUriHandler.current
     var refreshing by rememberSaveable { mutableStateOf(false) }
+    var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
+    var deletingAccount by rememberSaveable { mutableStateOf(false) }
+    var deleteError by rememberSaveable { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
@@ -604,6 +617,52 @@ fun InkMotionProfileSheet(
             }
         }
 
+        // Help, Legal & Account controls
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = AuthBgCard,
+            border = BorderStroke(1.dp, AuthBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(6.dp)) {
+                ProfileActionRow(
+                    icon = Icons.Rounded.HelpOutline,
+                    title = "How to use InkMotion",
+                    subtitle = "Step-by-step guide (English + Hindi)",
+                    onClick = {
+                        onDismiss()
+                        onOpenHowToUse()
+                    }
+                )
+                ProfileActionRow(
+                    icon = Icons.Rounded.Gavel,
+                    title = "Terms & Conditions",
+                    subtitle = "primadex.online/inkmotion/terms",
+                    onClick = {
+                        runCatching { uriHandler.openUri(InkMotionLegalPrefs.TERMS_URL) }
+                    }
+                )
+                ProfileActionRow(
+                    icon = Icons.Rounded.PrivacyTip,
+                    title = "Privacy Policy",
+                    subtitle = "primadex.online/inkmotion/privacy-policy",
+                    onClick = {
+                        runCatching { uriHandler.openUri(InkMotionLegalPrefs.PRIVACY_POLICY_URL) }
+                    }
+                )
+                ProfileActionRow(
+                    icon = Icons.Rounded.DeleteForever,
+                    title = "Delete Account",
+                    subtitle = "Permanently delete account & data",
+                    tint = Color(0xFFF87171),
+                    onClick = {
+                        deleteError = null
+                        showDeleteDialog = true
+                    }
+                )
+            }
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -634,6 +693,105 @@ fun InkMotionProfileSheet(
                 Spacer(Modifier.width(6.dp))
                 Text("Sign Out", fontWeight = FontWeight.SemiBold)
             }
+        }
+    }
+
+    if (showDeleteDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!deletingAccount) showDeleteDialog = false },
+            containerColor = AuthBgCard,
+            titleContentColor = AuthTextMain,
+            textContentColor = AuthTextMain,
+            title = { Text("Delete InkMotion Account?", fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Yeh action permanent hai. Aapka InkMotion account, profile, bache hue Pro seconds, usage history aur subscription records server se delete ho jayenge. Exported videos aapke phone me rahenge.",
+                        color = AuthTextMuted,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp
+                    )
+                    if (!deleteError.isNullOrBlank()) {
+                        Text(
+                            text = deleteError ?: "",
+                            color = Color(0xFFFCA5A5),
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !deletingAccount,
+                    onClick = {
+                        if (deletingAccount) return@TextButton
+                        deletingAccount = true
+                        deleteError = null
+                        scope.launch {
+                            val (ok, msg) = SupabaseAuthManager.deleteAccount(context)
+                            deletingAccount = false
+                            if (ok) {
+                                showDeleteDialog = false
+                                onAccountDeleted()
+                            } else {
+                                deleteError = msg
+                            }
+                        }
+                    }
+                ) {
+                    Text(
+                        text = if (deletingAccount) "Deleting..." else "Delete Permanently",
+                        color = Color(0xFFF87171),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !deletingAccount,
+                    onClick = {
+                        if (!deletingAccount) {
+                            showDeleteDialog = false
+                            deleteError = null
+                        }
+                    }
+                ) {
+                    Text("Cancel", color = AuthTextMuted)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ProfileActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    tint: Color = AuthAccent,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(tint.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(17.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, color = AuthTextMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(text = subtitle, color = AuthTextMuted, fontSize = 11.sp)
         }
     }
 }

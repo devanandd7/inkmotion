@@ -57,6 +57,7 @@ object InkMotionLegalPrefs {
     private const val KEY_CONSENT_VERSION = "terms_consent_version"
     private const val KEY_CONSENT_AT_MS = "terms_consent_at_ms"
     private const val KEY_FILE_PROMPT_SHOWN = "file_permission_prompt_shown"
+    private const val KEY_ONBOARDING_SEEN = "onboarding_seen_v1"
 
     const val CURRENT_CONSENT_VERSION = "1.0"
     const val PRIVACY_POLICY_URL = "https://www.primadex.online/inkmotion/privacy-policy"
@@ -88,10 +89,28 @@ object InkMotionLegalPrefs {
             .apply()
     }
 
-    fun mediaPermissionsToRequest(): Array<String> = arrayOf(
-        Manifest.permission.READ_MEDIA_VIDEO,
-        Manifest.permission.READ_MEDIA_IMAGES
-    )
+    fun isOnboardingSeen(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_ONBOARDING_SEEN, false)
+    }
+
+    fun markOnboardingSeen(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_ONBOARDING_SEEN, true)
+            .apply()
+    }
+
+    fun mediaPermissionsToRequest(): Array<String> {
+        val perms = mutableListOf(
+            Manifest.permission.READ_MEDIA_VIDEO,
+            Manifest.permission.READ_MEDIA_IMAGES
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            perms.add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        }
+        return perms.toTypedArray()
+    }
 
     fun hasMediaAccess(context: Context): Boolean {
         val videoGranted = ContextCompat.checkSelfPermission(

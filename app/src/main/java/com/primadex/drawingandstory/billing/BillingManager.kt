@@ -21,6 +21,7 @@ import com.revenuecat.purchases.purchaseWith
 import com.revenuecat.purchases.restorePurchasesWith
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -83,6 +84,7 @@ object BillingManager {
     private val catalog = mutableMapOf<String, BillingCatalogEntry>()
     private var appContext: Context? = null
     private var lastSyncedUserId: String? = null
+    private var walletSyncJob: Job? = null
 
     fun init(context: Context, initialAppUserId: String? = null) {
         val ctx = context.applicationContext
@@ -278,6 +280,8 @@ object BillingManager {
         displayDuration: String,
         fallbackPriceInr: Int
     ) {
+        // Single active billing operation at a time — prevents double checkout conflicts.
+        if (_state.value.purchasingPlanId != null || _state.value.restoring) return
         val apiKey = BuildConfig.REVENUECAT_ANDROID_API_KEY.trim()
         if (apiKey.isBlank() || !Purchases.isConfigured) {
             _state.update {
@@ -476,6 +480,7 @@ object BillingManager {
     }
 
     fun restorePurchases(context: Context) {
+        if (_state.value.restoring || _state.value.purchasingPlanId != null) return
         if (BuildConfig.REVENUECAT_ANDROID_API_KEY.trim().isBlank() || !Purchases.isConfigured) {
             _state.update {
                 it.copy(
@@ -514,17 +519,31 @@ object BillingManager {
     }
 
     private fun syncWalletAfterPurchase(appCtx: Context, label: String) {
-        val beforeSeconds = SupabaseAuthManager.state.value.wallet?.secondsBalance ?: 0L
-        scope.launch {
-            repeat(8) { attempt ->
-                if (attempt > 0) delay(1500L)
-                val synced = SupabaseAuthManager.syncBillingAndRefreshWallet(appCtx)
-                val updated = synced ?: SupabaseAuthManager.state.value.wallet?.secondsBalance ?: 0L
-                if (updated > beforeSeconds) {
+        val walletBefore = SupabaseAuthManager.state.value.wallet
+        val beforeLifetime = walletBefore?.lifetimeSecondsGranted ?: 0L
+        val beforeSeconds = walletBefore?.secondsBalance ?: 0L
+        // Cancel any previous polling loop so only one wallet-sync state machine runs.
+        walletSyncJob?.cancel()
+        walletSyncJob = scope.launch {
+            val maxAttempts = 18
+            repeat(maxAttempts) { attempt ->
+                if (attempt > 0) delay(1000L)
+                val outcome = SupabaseAuthManager.syncBillingAndRefreshWallet(appCtx)
+                if (outcome == null) return@repeat
+                val lifetimeIncreased = walletBefore != null && outcome.lifetimeSecondsGranted > beforeLifetime
+                val balanceIncreased = outcome.secondsBalance > beforeSeconds
+                val credited = outcome.grantedCount > 0 || lifetimeIncreased || balanceIncreased
+                if (credited) {
+                    val addedSeconds = when {
+                        lifetimeIncreased -> outcome.lifetimeSecondsGranted - beforeLifetime
+                        balanceIncreased -> outcome.secondsBalance - beforeSeconds
+                        else -> 0L
+                    }
+                    val addedLabel = if (addedSeconds > 0L) "+${addedSeconds}s" else "Seconds"
                     _state.update {
                         it.copy(
                             isError = false,
-                            statusMessage = "$label verified and added to your wallet!"
+                            statusMessage = "✅ Payment verified! $addedLabel added to your wallet — Cloud DeepSeek ab turant use kar sakte ho."
                         )
                     }
                     return@launch
@@ -533,7 +552,7 @@ object BillingManager {
             _state.update {
                 it.copy(
                     isError = false,
-                    statusMessage = "Payment received by Google Play. Tap Refresh in a few seconds if quota hasn't updated yet."
+                    statusMessage = "Payment received by Google Play. Wallet credit ho raha hai — 5-10 seconds baad 'Refresh' tap karo."
                 )
             }
         }

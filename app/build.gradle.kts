@@ -15,8 +15,8 @@ android {
         applicationId = "com.primadex.drawingandstory"
         minSdk = 34
         targetSdk = 37
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = 5
+        versionName = "1.0.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

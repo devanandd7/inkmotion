@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -45,9 +47,17 @@ data class SupabaseUser(
 data class UserWalletInfo(
     val secondsBalance: Long = 0L,
     val reservedSeconds: Long = 0L,
+    val lifetimeSecondsGranted: Long = 0L,
     val planTier: String = "free",
     val subscriptionStatus: String = "inactive",
     val subscriptionExpiresAt: String? = null
+)
+
+data class BillingSyncOutcome(
+    val secondsBalance: Long = 0L,
+    val lifetimeSecondsGranted: Long = 0L,
+    val grantedCount: Int = 0,
+    val verifiedVia: String = ""
 )
 
 data class SubscriptionPlanOption(
@@ -123,6 +133,10 @@ object SupabaseAuthManager {
 
     private val _state = MutableStateFlow(SupabaseAuthState())
     val state: StateFlow<SupabaseAuthState> = _state.asStateFlow()
+
+    // Serializes wallet/account sync calls so concurrent requests can never
+    // overwrite a newer balance with a stale response.
+    private val walletSyncMutex = Mutex()
 
     @Volatile
     private var appContext: Context? = null
@@ -570,7 +584,13 @@ object SupabaseAuthManager {
     }
 
     suspend fun syncAccountAndWallet(context: Context) = withContext(Dispatchers.IO) {
-        val user = ensureFreshSession() ?: return@withContext
+        walletSyncMutex.withLock {
+            syncAccountAndWalletLocked(context)
+        }
+    }
+
+    private suspend fun syncAccountAndWalletLocked(context: Context) {
+        val user = ensureFreshSession() ?: return
         val installId = InkMotionTelemetry.getInstallId(context)
         val deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}"
         val androidVer = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
@@ -607,23 +627,25 @@ object SupabaseAuthManager {
                         val plans = parsePlans(pricingObj) ?: _state.value.plans
                         val minSec = pricingObj?.get("min_video_charge_seconds")?.takeIf { !it.isJsonNull }?.asLong ?: 60L
 
-                        _state.update {
-                            it.copy(
-                                isAdmin = isAdmin,
-                                wallet = walletObj?.let { w -> parseWalletObject(w) } ?: it.wallet,
-                                plans = plans,
-                                minVideoChargeSeconds = minSec
-                            )
+                        if (_state.value.user?.id == user.id) {
+                            _state.update {
+                                it.copy(
+                                    isAdmin = isAdmin,
+                                    wallet = walletObj?.let { w -> parseWalletObject(w) } ?: it.wallet,
+                                    plans = plans,
+                                    minVideoChargeSeconds = minSec
+                                )
+                            }
                         }
                         true
                     } else false
                 }
             }.getOrDefault(false)
-            if (ok) return@withContext
+            if (ok) return
         }
 
         // Direct Supabase PostgREST fallback (protected by RLS with user's JWT)
-        if (!isConfigured()) return@withContext
+        if (!isConfigured()) return
         runCatching {
             val profilePayload = JsonObject().apply {
                 addProperty("id", user.id)
@@ -659,7 +681,7 @@ object SupabaseAuthManager {
                 if (resp.isSuccessful) {
                     val arr = JsonParser.parseString(body).takeIf { it.isJsonArray }?.asJsonArray ?: JsonArray()
                     val first = arr.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
-                    if (first != null) {
+                    if (first != null && _state.value.user?.id == user.id) {
                         _state.update { it.copy(wallet = parseWalletObject(first)) }
                     }
                 }
@@ -675,38 +697,92 @@ object SupabaseAuthManager {
 
     /**
      * Triggers server-side billing verification (`/v1/billing/sync`) right after a Play purchase
-     * or restore, then refreshes local wallet state. Returns the latest `secondsBalance` if synced.
+     * or restore, then refreshes local wallet state.
+     * Serialized through [walletSyncMutex] so parallel syncs can never conflict.
      */
-    suspend fun syncBillingAndRefreshWallet(context: Context): Long? = withContext(Dispatchers.IO) {
-        val user = ensureFreshSession() ?: return@withContext null
-        val wUrl = workerBaseUrl()
-        if (wUrl.isNotBlank()) {
-            val syncedBalance = runCatching {
-                val req = Request.Builder()
-                    .url("$wUrl/v1/billing/sync")
-                    .addHeader("Authorization", "Bearer ${user.accessToken}")
-                    .addHeader("Content-Type", "application/json")
-                    .post("{}".toRequestBody(jsonMedia))
-                    .build()
-                http.newCall(req).execute().use { resp ->
-                    val body = resp.body.string()
-                    if (resp.isSuccessful) {
-                        val root = JsonParser.parseString(body).asJsonObject
-                        val walletObj = root.get("wallet")?.takeIf { it.isJsonObject }?.asJsonObject
-                        if (walletObj != null) {
-                            val parsed = parseWalletObject(walletObj)
-                            _state.update { it.copy(wallet = parsed) }
-                            parsed.secondsBalance
-                        } else null
-                    } else null
+    suspend fun syncBillingAndRefreshWallet(context: Context): BillingSyncOutcome? =
+        withContext(Dispatchers.IO) {
+            walletSyncMutex.withLock {
+                val user = ensureFreshSession() ?: return@withLock null
+                val wUrl = workerBaseUrl()
+                if (wUrl.isNotBlank()) {
+                    val outcome = runCatching {
+                        val req = Request.Builder()
+                            .url("$wUrl/v1/billing/sync")
+                            .addHeader("Authorization", "Bearer ${user.accessToken}")
+                            .addHeader("Content-Type", "application/json")
+                            .post("{}".toRequestBody(jsonMedia))
+                            .build()
+                        http.newCall(req).execute().use { resp ->
+                            val body = resp.body.string()
+                            if (resp.isSuccessful) {
+                                val root = JsonParser.parseString(body).asJsonObject
+                                val walletObj = root.get("wallet")?.takeIf { it.isJsonObject }?.asJsonObject
+                                val grantedCount = root.get("granted_count")?.takeIf { !it.isJsonNull }?.asInt ?: 0
+                                val verifiedVia = root.get("verified_via")?.takeIf { !it.isJsonNull }?.asString ?: ""
+                                val parsed = walletObj?.let { parseWalletObject(it) }
+                                if (parsed != null && _state.value.user?.id == user.id) {
+                                    _state.update { it.copy(wallet = parsed) }
+                                }
+                                if (parsed != null) {
+                                    BillingSyncOutcome(
+                                        secondsBalance = parsed.secondsBalance,
+                                        lifetimeSecondsGranted = parsed.lifetimeSecondsGranted,
+                                        grantedCount = grantedCount,
+                                        verifiedVia = verifiedVia
+                                    )
+                                } else null
+                            } else null
+                        }
+                    }.getOrNull()
+                    if (outcome != null) return@withLock outcome
                 }
-            }.getOrNull()
-            if (syncedBalance != null) {
-                return@withContext syncedBalance
+                syncAccountAndWalletLocked(context)
+                _state.value.wallet?.let {
+                    BillingSyncOutcome(
+                        secondsBalance = it.secondsBalance,
+                        lifetimeSecondsGranted = it.lifetimeSecondsGranted,
+                        grantedCount = 0,
+                        verifiedVia = "wallet_refresh"
+                    )
+                }
             }
         }
-        syncAccountAndWallet(context)
-        _state.value.wallet?.secondsBalance
+
+    /**
+     * Permanently deletes the signed-in user's InkMotion account on the server
+     * (profile, wallet, ledger, usage logs, subscriptions + Supabase auth user) via the worker.
+     * On success clears the local session.
+     */
+    suspend fun deleteAccount(context: Context): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val user = ensureFreshSession()
+            ?: return@withContext false to "Session expired. Please sign in again and retry."
+        val wUrl = workerBaseUrl()
+        if (wUrl.isBlank()) {
+            return@withContext false to "Server is not configured. Please use the website deletion form."
+        }
+        try {
+            val req = Request.Builder()
+                .url("$wUrl/v1/account/delete")
+                .addHeader("Authorization", "Bearer ${user.accessToken}")
+                .addHeader("Content-Type", "application/json")
+                .post("{}".toRequestBody(jsonMedia))
+                .build()
+            http.newCall(req).execute().use { resp ->
+                val body = resp.body.string()
+                if (resp.isSuccessful) {
+                    clearLocalSession()
+                    InkMotionTelemetry.trackActivity("account_deleted", "self_service")
+                    true to "Account deleted permanently."
+                } else {
+                    val msg = extractErrorMessage(body) ?: "Delete failed (HTTP ${resp.code})"
+                    false to msg
+                }
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Account deletion error", t)
+            false to (t.message ?: "Network error")
+        }
     }
 
     suspend fun signOut() = withContext(Dispatchers.IO) {
@@ -808,9 +884,11 @@ object SupabaseAuthManager {
             ?: obj.get("credits_balance")?.takeIf { !it.isJsonNull }?.asLong
             ?: 0L
         val reservedSec = obj.get("reserved_seconds")?.takeIf { !it.isJsonNull }?.asLong ?: 0L
+        val lifetimeGranted = obj.get("lifetime_seconds_granted")?.takeIf { !it.isJsonNull }?.asLong ?: 0L
         return UserWalletInfo(
             secondsBalance = secondsBal,
             reservedSeconds = reservedSec,
+            lifetimeSecondsGranted = lifetimeGranted,
             planTier = obj.get("plan_tier")?.takeIf { !it.isJsonNull }?.asString ?: "free",
             subscriptionStatus = obj.get("subscription_status")?.takeIf { !it.isJsonNull }?.asString ?: "inactive",
             subscriptionExpiresAt = obj.get("subscription_expires_at")?.takeIf { !it.isJsonNull }?.asString

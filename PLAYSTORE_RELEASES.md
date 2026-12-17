@@ -34,3 +34,10 @@ Enforced pre-checkout RevenueCat user ID verification and added dual-layer insta
 - **Date:** 2026-12-16
 - **Release Notes:**
 Activated live RevenueCat Android SDK configuration from REVENUECAT_INKMOTION_API_KEY and secured Cloudflare webhook authorization for Google Play Billing.
+
+## Release: 1.0.4
+- **Version Code:** `5`
+- **Track:** Production (promote / upload)
+- **Date:** 2026-12-17
+- **Release Notes:**
+Added first-launch Terms & Privacy consent, media permission prompt, and bilingual (English + Hindi) step-by-step onboarding guide. Added in-app account deletion, profile legal links, and hardened instant purchase-to-seconds sync with serialized wallet updates.
