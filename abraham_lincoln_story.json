@@ -1,0 +1,501 @@
+{
+  "title": "Abraham Lincoln: Saving the Union",
+  "languageCode": "en",
+  "format": "standard",
+  "theme": "dot_grid",
+  "scenes": [
+    {
+      "name": "Humble Log Cabin Roots",
+      "layout": "2-panel",
+      "holdSec": 1.0,
+      "narration": "In eighteen oh nine, Abraham Lincoln was born in a single-room wooden log cabin in Kentucky. With less than a year of formal schooling, he taught himself by reading borrowed books beside a flickering fireplace every night.",
+      "items": [
+        {
+          "type": "text",
+          "text": "ABRAHAM LINCOLN (1809 - 1865)",
+          "placement": "top",
+          "size": "lg",
+          "color": "#1E293B",
+          "style": "highlight"
+        },
+        {
+          "type": "portrait",
+          "icon": "Abraham Lincoln",
+          "label": "Abraham Lincoln",
+          "placement": "left"
+        },
+        {
+          "type": "arrow",
+          "placement": "center-mid",
+          "color": "#64748B"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:open-book",
+          "label": "self taught",
+          "placement": "right"
+        },
+        {
+          "type": "text",
+          "text": "BORN IN KENTUCKY • SELF-TAUGHT LAWYER",
+          "placement": "bottom",
+          "size": "sm",
+          "color": "#2563EB",
+          "style": "callout"
+        }
+      ]
+    },
+    {
+      "name": "Map of a Divided Nation",
+      "layout": "wide-visual",
+      "holdSec": 1.0,
+      "narration": "By eighteen sixty, the United States stood on the brink of collapse. Northern industrial states wanted to stop the expansion of slavery, while eleven Southern states broke away to form the Confederacy.",
+      "items": [
+        {
+          "type": "text",
+          "text": "1860: A NATION DIVIDED IN TWO",
+          "placement": "top",
+          "size": "lg",
+          "color": "#DC2626",
+          "style": "highlight"
+        },
+        {
+          "type": "map",
+          "icon": "US",
+          "label": "United States Map",
+          "placement": "mid-wide",
+          "color": "#2563EB"
+        },
+        {
+          "type": "text",
+          "text": "UNION NORTH VS CONFEDERATE SOUTH",
+          "placement": "bottom",
+          "size": "sm",
+          "color": "#DC2626",
+          "style": "callout"
+        }
+      ]
+    },
+    {
+      "name": "The Election of 1860",
+      "layout": "3-col-flow",
+      "holdSec": 1.0,
+      "narration": "Elected the sixteenth President of the United States, Lincoln entered the White House facing the greatest constitutional crisis in American history, determined to preserve democracy without compromise.",
+      "items": [
+        {
+          "type": "text",
+          "text": "16TH PRESIDENT OF THE UNITED STATES",
+          "placement": "top",
+          "size": "lg",
+          "color": "#2563EB",
+          "style": "callout"
+        },
+        {
+          "type": "portrait",
+          "icon": "Abraham Lincoln",
+          "label": "Lincoln",
+          "placement": "c3-1-icon"
+        },
+        {
+          "type": "text",
+          "text": "1. ELECTED IN 1860",
+          "placement": "c3-1-cap",
+          "size": "sm",
+          "color": "#2563EB",
+          "style": "bold"
+        },
+        {
+          "type": "arrow",
+          "placement": "c3-arrow-1",
+          "color": "#64748B"
+        },
+        {
+          "type": "photo",
+          "icon": "White House",
+          "label": "white house",
+          "placement": "c3-2-icon",
+          "color": "#2563EB"
+        },
+        {
+          "type": "text",
+          "text": "2. FACED SECESSION",
+          "placement": "c3-2-cap",
+          "size": "sm",
+          "color": "#D97706",
+          "style": "handwritten"
+        },
+        {
+          "type": "arrow",
+          "placement": "c3-arrow-2",
+          "color": "#64748B"
+        },
+        {
+          "type": "photo",
+          "icon": "United States Constitution",
+          "label": "constitution",
+          "placement": "c3-3-icon",
+          "color": "#059669"
+        },
+        {
+          "type": "text",
+          "text": "3. DEFENDED THE UNION",
+          "placement": "c3-3-cap",
+          "size": "sm",
+          "color": "#059669",
+          "style": "bold"
+        },
+        {
+          "type": "text",
+          "text": "A HOUSE DIVIDED AGAINST ITSELF CANNOT STAND",
+          "placement": "bottom",
+          "size": "sm",
+          "color": "#334155",
+          "style": "italic"
+        }
+      ]
+    },
+    {
+      "name": "Key Historical Timeline",
+      "layout": "wide-visual",
+      "holdSec": 1.0,
+      "narration": "Across five intense years from eighteen sixty-one to eighteen sixty-five, Lincoln guided the nation from civil war onset through emancipation, Gettysburg, and total reunification.",
+      "items": [
+        {
+          "type": "text",
+          "text": "THE TIMELINE THAT CHANGED HISTORY",
+          "placement": "top",
+          "size": "lg",
+          "color": "#7C3AED",
+          "style": "highlight"
+        },
+        {
+          "type": "timeline",
+          "text": "1809:BORN|1861:CIVIL WAR|1863:EMANCIPATION|1865:13TH AMEND",
+          "placement": "mid-wide",
+          "color": "#2563EB"
+        },
+        {
+          "type": "text",
+          "text": "5 YEARS THAT REDEFINED FREEDOM AND DEMOCRACY",
+          "placement": "bottom",
+          "size": "sm",
+          "color": "#1E293B",
+          "style": "callout"
+        }
+      ]
+    },
+    {
+      "name": "Civil War Strategy",
+      "layout": "2x2-grid",
+      "holdSec": 1.0,
+      "narration": "During the Civil War, Lincoln personally mastered military telegraph communications, appointed Ulysses S. Grant, enforced a naval blockade, and used railways to move Union troops rapidly across battlefields.",
+      "items": [
+        {
+          "type": "text",
+          "text": "LINCOLN'S WARTIME LEADERSHIP",
+          "placement": "top",
+          "size": "lg",
+          "color": "#D97706",
+          "style": "callout"
+        },
+        {
+          "type": "grid-dividers"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:locomotive",
+          "label": "railways",
+          "placement": "q1-icon"
+        },
+        {
+          "type": "text",
+          "text": "RAILROADS MOVED UNION TROOPS",
+          "placement": "q1-text",
+          "size": "sm",
+          "color": "#1E293B",
+          "style": "handwritten",
+          "align": "left"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:high-voltage",
+          "label": "telegraph",
+          "placement": "q2-icon"
+        },
+        {
+          "type": "text",
+          "text": "TELEGRAPH SENT REAL-TIME ORDERS",
+          "placement": "q2-text",
+          "size": "sm",
+          "color": "#2563EB",
+          "style": "bold",
+          "align": "left"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:shield",
+          "label": "union",
+          "placement": "q3-icon"
+        },
+        {
+          "type": "text",
+          "text": "NAVAL BLOCKADE CUT SUPPLIES",
+          "placement": "q3-text",
+          "size": "sm",
+          "color": "#059669",
+          "style": "handwritten",
+          "align": "left"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:compass",
+          "label": "strategy",
+          "placement": "q4-icon"
+        },
+        {
+          "type": "text",
+          "text": "APPOINTED GENERAL U.S. GRANT",
+          "placement": "q4-text",
+          "size": "sm",
+          "color": "#DC2626",
+          "style": "bold",
+          "align": "left"
+        }
+      ]
+    },
+    {
+      "name": "Emancipation Proclamation",
+      "layout": "3-col-flow",
+      "holdSec": 1.0,
+      "narration": "On January first, eighteen sixty-three, Lincoln signed the historic Emancipation Proclamation. It declared millions of enslaved people forever free and transformed the war into a moral battle for human liberty.",
+      "items": [
+        {
+          "type": "text",
+          "text": "1863: EMANCIPATION PROCLAMATION",
+          "placement": "top",
+          "size": "lg",
+          "color": "#059669",
+          "style": "highlight"
+        },
+        {
+          "type": "photo",
+          "icon": "Emancipation Proclamation",
+          "label": "decree",
+          "placement": "c3-1-icon",
+          "color": "#2563EB"
+        },
+        {
+          "type": "text",
+          "text": "1. EXECUTIVE ORDER",
+          "placement": "c3-1-cap",
+          "size": "sm",
+          "color": "#2563EB",
+          "style": "bold"
+        },
+        {
+          "type": "arrow",
+          "placement": "c3-arrow-1",
+          "color": "#64748B"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:broken-chain",
+          "label": "freedom",
+          "placement": "c3-2-icon"
+        },
+        {
+          "type": "text",
+          "text": "2. ENDED BONDAGE",
+          "placement": "c3-2-cap",
+          "size": "sm",
+          "color": "#059669",
+          "style": "handwritten"
+        },
+        {
+          "type": "arrow",
+          "placement": "c3-arrow-2",
+          "color": "#64748B"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:dove",
+          "label": "liberty",
+          "placement": "c3-3-icon"
+        },
+        {
+          "type": "text",
+          "text": "3. MORAL PURPOSE",
+          "placement": "c3-3-cap",
+          "size": "sm",
+          "color": "#7C3AED",
+          "style": "bold"
+        },
+        {
+          "type": "text",
+          "text": "OVER 3.5 MILLION ENSLAVED PEOPLE DECLARED FREE",
+          "placement": "bottom",
+          "size": "sm",
+          "color": "#059669",
+          "style": "callout"
+        }
+      ]
+    },
+    {
+      "name": "Gettysburg Address",
+      "layout": "2-panel",
+      "holdSec": 1.0,
+      "narration": "Months later at Gettysburg, Lincoln spoke for just two minutes, delivering two hundred and seventy-two words that redefined democracy as government of the people, by the people, and for the people.",
+      "items": [
+        {
+          "type": "text",
+          "text": "THE GETTYSBURG ADDRESS (1863)",
+          "placement": "top",
+          "size": "lg",
+          "color": "#2563EB",
+          "style": "highlight"
+        },
+        {
+          "type": "portrait",
+          "icon": "Abraham Lincoln",
+          "label": "Lincoln",
+          "placement": "left"
+        },
+        {
+          "type": "text",
+          "text": "OF THE PEOPLE, BY THE PEOPLE, FOR THE PEOPLE",
+          "placement": "right",
+          "size": "md",
+          "color": "#1E293B",
+          "style": "callout"
+        },
+        {
+          "type": "text",
+          "text": "ONLY 272 WORDS • SPOKEN IN 2 MINUTES",
+          "placement": "bottom",
+          "size": "sm",
+          "color": "#64748B",
+          "style": "italic"
+        }
+      ]
+    },
+    {
+      "name": "13th Amendment & Unity",
+      "layout": "3-col-flow",
+      "holdSec": 1.0,
+      "narration": "In eighteen sixty-five, Lincoln fought tirelessly to pass the Thirteenth Amendment through Congress, permanently abolishing slavery across the entire nation before the Civil War finally ended at Appomattox.",
+      "items": [
+        {
+          "type": "text",
+          "text": "1865: 13TH AMENDMENT & PEACE",
+          "placement": "top",
+          "size": "lg",
+          "color": "#059669",
+          "style": "callout"
+        },
+        {
+          "type": "photo",
+          "icon": "United States Capitol",
+          "label": "congress",
+          "placement": "c3-1-icon",
+          "color": "#2563EB"
+        },
+        {
+          "type": "text",
+          "text": "1. PASSED CONGRESS",
+          "placement": "c3-1-cap",
+          "size": "sm",
+          "color": "#2563EB",
+          "style": "bold"
+        },
+        {
+          "type": "arrow",
+          "placement": "c3-arrow-1",
+          "color": "#64748B"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:check-mark-button",
+          "label": "law",
+          "placement": "c3-2-icon"
+        },
+        {
+          "type": "text",
+          "text": "2. ABOLISHED SLAVERY",
+          "placement": "c3-2-cap",
+          "size": "sm",
+          "color": "#059669",
+          "style": "handwritten"
+        },
+        {
+          "type": "arrow",
+          "placement": "c3-arrow-2",
+          "color": "#64748B"
+        },
+        {
+          "type": "icon",
+          "icon": "openmoji:handshake",
+          "label": "peace",
+          "placement": "c3-3-icon"
+        },
+        {
+          "type": "text",
+          "text": "3. NATION REUNITED",
+          "placement": "c3-3-cap",
+          "size": "sm",
+          "color": "#7C3AED",
+          "style": "bold"
+        },
+        {
+          "type": "text",
+          "text": "WITH MALICE TOWARD NONE, WITH CHARITY FOR ALL",
+          "placement": "bottom",
+          "size": "sm",
+          "color": "#334155",
+          "style": "italic"
+        }
+      ]
+    },
+    {
+      "name": "Global Legacy",
+      "layout": "2-panel",
+      "holdSec": 1.2,
+      "narration": "Though Lincoln's life was tragically cut short in April eighteen sixty-five, his courage saved the American republic and inspired democratic movements and human rights leaders all around the world.",
+      "items": [
+        {
+          "type": "text",
+          "text": "A LEGACY FELT AROUND THE WORLD",
+          "placement": "top",
+          "size": "lg",
+          "color": "#7C3AED",
+          "style": "highlight"
+        },
+        {
+          "type": "map",
+          "icon": "WORLD",
+          "label": "World Map",
+          "placement": "left",
+          "color": "#059669"
+        },
+        {
+          "type": "arrow",
+          "placement": "center-mid",
+          "color": "#64748B"
+        },
+        {
+          "type": "portrait",
+          "icon": "Abraham Lincoln",
+          "label": "Abraham Lincoln",
+          "placement": "right"
+        },
+        {
+          "type": "text",
+          "text": "EQUALITY • UNITY • DEMOCRACY FOREVER",
+          "placement": "bottom",
+          "size": "sm",
+          "color": "#1E293B",
+          "style": "callout"
+        }
+      ]
+    }
+  ]
+}

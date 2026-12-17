@@ -1,0 +1,96 @@
+{
+  "topic": "Abraham Lincoln",
+  "sourceUrl": "https://en.wikipedia.org/wiki/Abraham_Lincoln",
+  "summary": "Abraham Lincoln was the 16th president of the United States, from 1861 until his assassination in 1865. He led the United States through the American Civil War, defeating the Confederacy and playing a major role in the abolition of slavery.",
+  "leadImageUrl": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Abraham_Lincoln_O-77_matte_collodion_print.jpg/960px-Abraham_Lincoln_O-77_matte_collodion_print.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+  "leadImageCredit": {
+    "author": "Wikipedia / Wikimedia Commons",
+    "license": "CC BY-SA 4.0 / Public Domain"
+  },
+  "facts": [
+    {
+      "id": "f1",
+      "claim": "Abraham Lincoln was the 16th president of the United States, from 1861 until his assassination in 1865.",
+      "source": "https://en.wikipedia.org/wiki/Abraham_Lincoln"
+    },
+    {
+      "id": "f2",
+      "claim": "He led the United States through the American Civil War, defeating the Confederacy and playing a major role in the abolition of slavery.",
+      "source": "https://en.wikipedia.org/wiki/Abraham_Lincoln"
+    }
+  ],
+  "mediaLibrary": [
+    {
+      "id": "m1",
+      "fileTitle": "File:Abraham_Lincoln_O-77_matte_collodion_print.jpg",
+      "caption": "Abraham Lincoln O-77 matte collodion print",
+      "imageUrlForPrompt": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Abraham_Lincoln_O-77_matte_collodion_print.jpg/1280px-Abraham_Lincoln_O-77_matte_collodion_print.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail"
+    },
+    {
+      "id": "m2",
+      "fileTitle": "File:Abraham_Lincoln_O-77_matte_collodion_print_(3x4_close_cropped).jpg",
+      "caption": "Abraham Lincoln O-77 matte collodion print (3x4 close cropped)",
+      "imageUrlForPrompt": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/44/Abraham_Lincoln_O-77_matte_collodion_print_%283x4_close_cropped%29.jpg/1280px-Abraham_Lincoln_O-77_matte_collodion_print_%283x4_close_cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail"
+    },
+    {
+      "id": "m3",
+      "fileTitle": "File:Mary,_Willie,_and_Tad_Lincoln,_c1860.jpg",
+      "caption": "Mary Todd Lincoln with Willie and Tad",
+      "imageUrlForPrompt": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2d/Mary%2C_Willie%2C_and_Tad_Lincoln%2C_c1860.jpg/500px-Mary%2C_Willie%2C_and_Tad_Lincoln%2C_c1860.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail"
+    },
+    {
+      "id": "m4",
+      "fileTitle": "File:Abraham_Lincoln_by_Nicholas_Shepherd,_1846-crop.jpg",
+      "caption": "A daguerreotype of Lincoln, taken around 1847, the earliest known photograph of him[64]",
+      "imageUrlForPrompt": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/47/Abraham_Lincoln_by_Nicholas_Shepherd%2C_1846-crop.jpg/1280px-Abraham_Lincoln_by_Nicholas_Shepherd%2C_1846-crop.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail"
+    },
+    {
+      "id": "m5",
+      "fileTitle": "File:Abraham_Lincoln_by_Byers,_1858_-_crop.jpg",
+      "caption": "Lincoln in 1858, the year of his debates with Stephen Douglas over slavery",
+      "imageUrlForPrompt": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7e/Abraham_Lincoln_by_Byers%2C_1858_-_crop.jpg/500px-Abraham_Lincoln_by_Byers%2C_1858_-_crop.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail"
+    },
+    {
+      "id": "m6",
+      "fileTitle": "File:Abraham_Lincoln_1860.jpg",
+      "caption": "Abraham Lincoln, a portrait by Mathew Brady taken February 27, 1860, the day of Lincoln's Cooper Union speech in New York City",
+      "imageUrlForPrompt": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/41/Abraham_Lincoln_1860.jpg/1280px-Abraham_Lincoln_1860.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail"
+    },
+    {
+      "id": "m7",
+      "fileTitle": "File:Flickr_-_USCapitol_-_Abraham_Lincoln's_First_Inauguration.jpg",
+      "caption": "Lincoln's first inaugural at the United States Capitol on March 4, 1861, with the Capitol dome above the rotunda still under construction",
+      "imageUrlForPrompt": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3d/Flickr_-_USCapitol_-_Abraham_Lincoln%27s_First_Inauguration.jpg/1280px-Flickr_-_USCapitol_-_Abraham_Lincoln%27s_First_Inauguration.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail"
+    },
+    {
+      "id": "m8",
+      "fileTitle": "File:Abraham_Lincoln_-_NARA_-_528325.jpg",
+      "caption": "Portrait of Lincoln c. 1862",
+      "imageUrlForPrompt": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a0/Abraham_Lincoln_-_NARA_-_528325.jpg/1280px-Abraham_Lincoln_-_NARA_-_528325.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail"
+    },
+    {
+      "id": "m9",
+      "fileTitle": "File:Lincoln_and_generals_at_Antietam.jpg",
+      "caption": "Lincoln meeting with Union Army officers on October 3, 1862, following the Battle of Antietam, including left to right: Col. Delos Sackett; 4. Gen. George W. Morell; 5. Alexander S. Webb, Chief of Staff, V Corps; 6. McClellan;. 8. Jonathan Letterman; 10. Lincoln; 11. Henry J. Hunt; 12. Fitz John Porter; 15. Andrew A. Humphreys; 16. Capt. George Armstrong Custer",
+      "imageUrlForPrompt": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c3/Lincoln_and_generals_at_Antietam.jpg/1280px-Lincoln_and_generals_at_Antietam.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail"
+    },
+    {
+      "id": "m10",
+      "fileTitle": "File:Lincolnatgettysburg.jpg",
+      "caption": "One of only two confirmed photos of Lincoln at Gettysburg (seated in center facing camera),[215][216] taken about noon on November 19, 1863; some three hours later, Lincoln delivered the famed address. To Lincoln's right is Ward Hill Lamon, Lincoln's bodyguard.",
+      "imageUrlForPrompt": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/10/Lincolnatgettysburg.jpg/1280px-Lincolnatgettysburg.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail"
+    },
+    {
+      "id": "m11",
+      "fileTitle": "File:Republican_presidential_ticket_1864b.jpg",
+      "caption": "Republican poster for the 1864 election",
+      "imageUrlForPrompt": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/98/Republican_presidential_ticket_1864b.jpg/1280px-Republican_presidential_ticket_1864b.jpg?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail"
+    },
+    {
+      "id": "m12",
+      "fileTitle": "File:Abraham_Lincoln_O-116_by_Gardner,_1865.png",
+      "caption": "A portrait of Lincoln on February 5, 1865",
+      "imageUrlForPrompt": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/47/Abraham_Lincoln_O-116_by_Gardner%2C_1865.png/1280px-Abraham_Lincoln_O-116_by_Gardner%2C_1865.png?utm_source=en.wikipedia.org&utm_campaign=parser&utm_content=thumbnail"
+    }
+  ]
+}
