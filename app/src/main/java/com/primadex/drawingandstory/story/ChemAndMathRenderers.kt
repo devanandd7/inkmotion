@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -70,13 +71,40 @@ object ChemAndMathRenderers {
         }
 
         if (bmp != null) {
-            val scale = min(targetBox.width() / bmp.width, targetBox.height() / bmp.height) * 0.92f
+            val scale = min(targetBox.width() / bmp.width, targetBox.height() / bmp.height) * 0.88f
             val drawW = bmp.width * scale
             val drawH = bmp.height * scale
             val offX = targetBox.left + (targetBox.width() - drawW) / 2f
             val offY = targetBox.top + (targetBox.height() - drawH) / 2f
             val dest = RectF(offX, offY, offX + drawW, offY + drawH)
+
+            // Professional "equation card": faint rounded card fill + thin frame around the LaTeX formula
+            val padX = 26f
+            val padY = 16f
+            val cardRect = RectF(dest.left - padX, dest.top - padY, dest.right + padX, dest.bottom + padY)
+            val r = 18f
+            val cardPath = Path().apply { addRoundRect(cardRect, r, r, Path.Direction.CW) }
+            val framePts = listOf(
+                PointF(cardRect.left + r, cardRect.top),
+                PointF(cardRect.right - r, cardRect.top),
+                PointF(cardRect.right, cardRect.top + r),
+                PointF(cardRect.right, cardRect.bottom - r),
+                PointF(cardRect.right - r, cardRect.bottom),
+                PointF(cardRect.left + r, cardRect.bottom),
+                PointF(cardRect.left, cardRect.bottom - r),
+                PointF(cardRect.left, cardRect.top + r),
+                PointF(cardRect.left + r, cardRect.top)
+            )
             return listOf(
+                InkStroke(
+                    points = framePts,
+                    color = Color.parseColor("#64748B"),
+                    width = 2.2f,
+                    fillLayers = listOf(
+                        SvgFillLayer(cardPath, Color.argb(24, 100, 116, 139), cardRect)
+                    ),
+                    revealBounds = cardRect
+                ),
                 InkStroke(
                     points = listOf(PointF(dest.left, dest.centerY()), PointF(dest.right, dest.centerY())),
                     color = color,

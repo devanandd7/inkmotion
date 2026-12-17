@@ -26,9 +26,11 @@ import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 private data class MapCountryEntry(
     val id: String,
@@ -753,8 +755,10 @@ object DomainAssetsRepository {
                 // Skip disambiguation pages or non-person unrelated matches
                 val typeStr = obj.optString("type", "")
                 if (typeStr == "disambiguation") return null
-                obj.optJSONObject("thumbnail")?.optString("source")?.takeIf { it.isNotBlank() }
-                    ?: obj.optJSONObject("originalimage")?.optString("source")?.takeIf { it.isNotBlank() }
+                val thumb = obj.optJSONObject("thumbnail")?.optString("source")?.takeIf { it.isNotBlank() }
+                val orig = obj.optJSONObject("originalimage")?.optString("source")?.takeIf { it.isNotBlank() }
+                // Crisp 960px lead photo for the rectangular photo card (keeps memory safe)
+                thumb?.replace(Regex("/(\\d+)px-"), "/960px-") ?: orig
             }
         } catch (_: Exception) {
             null
@@ -762,44 +766,75 @@ object DomainAssetsRepository {
     }
 
     /**
-     * Converts a portrait Bitmap into:
-     * 1) Circular frame outline + Sobel facial/contour sketch InkStrokes (drawn by the marker hand)
-     * 2) Framed circular portrait BitmapReveal (wipes in cleanly once sketch strokes finish)
+     * Converts a portrait/photo Bitmap into a clean rectangular "sketch card" (no circular frame):
+     * 1) Hand-drawn rounded-rectangle card outline + Sobel facial/contour sketch InkStrokes
+     * 2) Rounded-rectangle framed photo card BitmapReveal (left->right wipe once sketch finishes)
      */
     private fun convertPortraitBitmapToWhiteboard(
         src: Bitmap,
         targetBox: RectF,
         accentColor: Int
     ): List<InkStroke> {
-        val side = min(targetBox.width(), targetBox.height()) * 0.92f
-        val left = targetBox.centerX() - side / 2f
-        val top = targetBox.centerY() - side / 2f
-        val frameRect = RectF(left, top, left + side, top + side)
-
-        // 1) Center-top square crop so faces/heads stay centered inside circle
-        val cropSide = min(src.width, src.height)
-        val cropX = (src.width - cropSide) / 2
-        val cropY = ((src.height - cropSide) * 0.18f).toInt().coerceIn(0, (src.height - cropSide).coerceAtLeast(0))
-
-        // 2) Create crisp circular-masked output bitmap with ring border for reveal
-        val outSize = 280
-        val circleBmp = Bitmap.createBitmap(outSize, outSize, Bitmap.Config.ARGB_8888)
-        val cCanvas = Canvas(circleBmp)
-        val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        cCanvas.drawCircle(outSize / 2f, outSize / 2f, outSize / 2f - 4f, maskPaint)
-        maskPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
-        cCanvas.drawBitmap(src, Rect(cropX, cropY, cropX + cropSide, cropY + cropSide), Rect(0, 0, outSize, outSize), maskPaint)
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 6f
-            color = accentColor
+        // Card aspect follows the source image (portrait-ish card, clamped)
+        val srcAspect = (src.width.toFloat() / src.height.coerceAtLeast(1)).coerceIn(0.72f, 1.0f)
+        val maxH = targetBox.height() * 0.94f
+        val maxW = targetBox.width() * 0.94f
+        var cardH = maxH
+        var cardW = cardH * srcAspect
+        if (cardW > maxW) {
+            cardW = maxW
+            cardH = cardW / srcAspect
         }
-        cCanvas.drawCircle(outSize / 2f, outSize / 2f, outSize / 2f - 3f, borderPaint)
+        val left = targetBox.centerX() - cardW / 2f
+        val top = targetBox.centerY() - cardH / 2f
+        val frameRect = RectF(left, top, left + cardW, top + cardH)
 
-        // 3) Extract Sobel edge contours on a fast 112x112 grayscale grid
+        // 1) Center-top biased crop matching the card aspect ratio
+        val cropW: Int
+        val cropH: Int
+        if (src.width.toFloat() / src.height.coerceAtLeast(1) > srcAspect) {
+            cropH = src.height
+            cropW = (cropH * srcAspect).toInt().coerceIn(1, src.width)
+        } else {
+            cropW = src.width
+            cropH = (cropW / srcAspect).toInt().coerceIn(1, src.height)
+        }
+        val cropX = (src.width - cropW) / 2
+        val cropY = ((src.height - cropH) * 0.15f).toInt().coerceIn(0, (src.height - cropH).coerceAtLeast(0))
+
+        // 2) Rounded-rectangle "polaroid" photo card bitmap (white border, soft shadow, accent outline)
+        val outW = 420
+        val outH = (outW / srcAspect).toInt().coerceAtLeast(160)
+        val cardBmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val cCanvas = Canvas(cardBmp)
+        val radius = outW * 0.075f
+        val borderInset = 12f
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(34, 15, 23, 42) }
+        cCanvas.drawRoundRect(RectF(6f, 9f, outW - 2f, outH - 1f), radius, radius, shadowPaint)
+        val cardBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        cCanvas.drawRoundRect(RectF(0f, 0f, outW - 8f, outH - 8f), radius, radius, cardBgPaint)
+        val photoRect = RectF(borderInset, borderInset, outW - 8f - borderInset, outH - 8f - borderInset)
+        val clipPath = Path().apply { addRoundRect(photoRect, radius * 0.72f, radius * 0.72f, Path.Direction.CW) }
+        cCanvas.save()
+        cCanvas.clipPath(clipPath)
+        cCanvas.drawBitmap(
+            src,
+            Rect(cropX, cropY, cropX + cropW, cropY + cropH),
+            photoRect,
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        )
+        cCanvas.restore()
+        val cardBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+            color = Color.argb(120, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+        }
+        cCanvas.drawRoundRect(RectF(2f, 2f, outW - 10f, outH - 10f), radius, radius, cardBorderPaint)
+
+        // 3) Sobel edge contours across the full rectangular photo area
         val gSize = 112
         val small = Bitmap.createScaledBitmap(
-            Bitmap.createBitmap(src, cropX, cropY, cropSide, cropSide),
+            Bitmap.createBitmap(src, cropX, cropY, cropW, cropH),
             gSize,
             gSize,
             true
@@ -807,40 +842,34 @@ object DomainAssetsRepository {
         val pixels = IntArray(gSize * gSize)
         small.getPixels(pixels, 0, gSize, 0, 0, gSize, gSize)
         small.recycle()
-
         val lum = FloatArray(gSize * gSize)
         for (i in pixels.indices) {
             val p = pixels[i]
             lum[i] = 0.299f * Color.red(p) + 0.587f * Color.green(p) + 0.114f * Color.blue(p)
         }
-
         val edgeMap = BooleanArray(gSize * gSize)
-        val rLimSq = (gSize * 0.45f) * (gSize * 0.45f)
-        val cx = gSize / 2f
-        val cy = gSize / 2f
         for (y in 2 until gSize - 2) {
             for (x in 2 until gSize - 2) {
-                val dx = x - cx
-                val dy = y - cy
-                if (dx * dx + dy * dy > rLimSq) continue
                 val idx = y * gSize + x
                 val gx = -lum[idx - gSize - 1] + lum[idx - gSize + 1] -
                     2f * lum[idx - 1] + 2f * lum[idx + 1] -
                     lum[idx + gSize - 1] + lum[idx + gSize + 1]
                 val gy = -lum[idx - gSize - 1] - 2f * lum[idx - gSize] - lum[idx - gSize + 1] +
                     lum[idx + gSize - 1] + 2f * lum[idx + gSize] + lum[idx + gSize + 1]
-                if (hypot(gx, gy) > 105f) {
-                    edgeMap[idx] = true
-                }
+                if (hypot(gx, gy) > 105f) edgeMap[idx] = true
             }
         }
+
+        val photoLeft = frameRect.left + frameRect.width() * (borderInset / outW.toFloat())
+        val photoTop = frameRect.top + frameRect.height() * (borderInset / outH.toFloat())
+        val photoW = frameRect.width() * ((outW - 8f - borderInset * 2f) / outW.toFloat())
+        val photoH = frameRect.height() * ((outH - 8f - borderInset * 2f) / outH.toFloat())
 
         // Trace connected edge chains into smooth InkStrokes
         val visited = BooleanArray(gSize * gSize)
         val chains = mutableListOf<List<PointF>>()
         val dxs = intArrayOf(1, 1, 0, -1, -1, -1, 0, 1)
         val dys = intArrayOf(0, 1, 1, 1, 0, -1, -1, -1)
-
         for (y in 2 until gSize - 2) {
             for (x in 2 until gSize - 2) {
                 val startIdx = y * gSize + x
@@ -853,8 +882,8 @@ object DomainAssetsRepository {
                     visited[idx] = true
                     chain.add(
                         PointF(
-                            frameRect.left + (curX.toFloat() / gSize) * frameRect.width(),
-                            frameRect.top + (curY.toFloat() / gSize) * frameRect.height()
+                            photoLeft + (curX.toFloat() / gSize.toFloat()) * photoW,
+                            photoTop + (curY.toFloat() / gSize.toFloat()) * photoH
                         )
                     )
                     var nextFound = false
@@ -874,7 +903,6 @@ object DomainAssetsRepository {
                     if (!nextFound) break
                 }
                 if (chain.size >= 5) {
-                    // Subsample slightly for clean smooth hand motion
                     val simplified = chain.filterIndexed { i, _ -> i == 0 || i == chain.lastIndex || i % 2 == 0 }
                     if (simplified.size >= 3) chains.add(simplified)
                 }
@@ -883,34 +911,48 @@ object DomainAssetsRepository {
 
         val out = mutableListOf<InkStroke>()
         val sketchColor = Color.parseColor("#1E293B")
-        val sw = max(2.0f, side * 0.011f)
+        val sw = max(2.0f, min(frameRect.width(), frameRect.height()) * 0.012f)
 
-        // Draw circular frame outline first
-        val circlePts = (0..28).map { i ->
-            val a = i * 2.0 * Math.PI / 28.0
-            PointF(
-                frameRect.centerX() + (kotlin.math.cos(a) * side * 0.485f).toFloat(),
-                frameRect.centerY() + (kotlin.math.sin(a) * side * 0.485f).toFloat()
-            )
-        }
-        out.add(InkStroke(circlePts, accentColor, sw * 1.3f))
+        // Hand-drawn rounded-rectangle card frame (replaces the old circular outline)
+        out.add(InkStroke(roundedRectStrokePoints(frameRect, corner = 16f), accentColor, sw * 1.25f))
 
-        // Add top 24 facial/contour sketch strokes
-        chains.sortedByDescending { it.size }.take(24).forEach { pts ->
+        // Top facial/contour sketch strokes
+        chains.sortedByDescending { it.size }.take(26).forEach { pts ->
             out.add(InkStroke(pts, sketchColor, sw))
         }
 
-        // Finally wipe-reveal the circular portrait inside the frame
+        // Rectangular photo card reveal (left -> right wipe)
         out.add(
             InkStroke(
                 points = listOf(PointF(frameRect.left, frameRect.centerY()), PointF(frameRect.right, frameRect.centerY())),
                 color = accentColor,
                 width = sw,
-                bitmapReveal = circleBmp,
+                bitmapReveal = cardBmp,
                 revealBounds = frameRect
             )
         )
         return out
+    }
+
+    private fun roundedRectStrokePoints(rect: RectF, corner: Float): List<PointF> {
+        val c = min(corner, min(rect.width(), rect.height()) * 0.22f)
+        val pts = mutableListOf<PointF>()
+        fun arc(cx: Float, cy: Float, startDeg: Double) {
+            for (k in 0..6) {
+                val a = Math.toRadians(startDeg + k * 15.0)
+                pts.add(PointF(cx + (cos(a) * c).toFloat(), cy + (sin(a) * c).toFloat()))
+            }
+        }
+        pts.add(PointF(rect.left + c, rect.top - 1.5f))
+        pts.add(PointF(rect.right - c, rect.top - 1f))
+        arc(rect.right - c, rect.top + c, -90.0)
+        pts.add(PointF(rect.right + 1f, rect.bottom - c))
+        arc(rect.right - c, rect.bottom - c, 0.0)
+        pts.add(PointF(rect.left + c, rect.bottom + 1f))
+        arc(rect.left + c, rect.bottom - c, 90.0)
+        pts.add(PointF(rect.left - 1f, rect.top + c))
+        arc(rect.left + c, rect.top + c, 180.0)
+        return pts
     }
 
     private fun loadAssetSvg(context: Context, assetPath: String, id: String): IconifySvgData? {

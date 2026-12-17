@@ -55,8 +55,55 @@ object StorytellingPipeline {
                     url = grounded.sourceUrl
                 )
             )
+        } else if (!grounded.sourceUrl.isNullOrBlank()) {
+            credits.add(
+                AssetCredit(
+                    asset = "Wikipedia — ${grounded.topic}",
+                    author = "Wikipedia contributors",
+                    license = "CC BY-SA 4.0",
+                    url = grounded.sourceUrl
+                )
+            )
         }
         return credits
+    }
+
+    /** Detects the subject so the whiteboard structure matches real classroom teaching. */
+    fun detectSubject(topic: String): String {
+        val t = topic.lowercase()
+        fun has(vararg k: String) = k.any { t.contains(it) }
+        return when {
+            has("math", "algebra", "geometry", "calculus", "trigonometry", "quadratic", "theorem", "probability", "matrix", "integral", "derivative", "fraction", "percentage", "ratio", "equation") -> "MATH"
+            has("physics", "force", "motion", "newton", "gravity", "velocity", "acceleration", "energy", "electric", "magnet", "optics", "wavelength", "thermodynamic", "momentum", "circuit", "voltage", "current", "lens", "sound") -> "PHYSICS"
+            has("chemistry", "chemical", "reaction", "molecule", "atom", "acid", "base", "periodic", "bond", "organic", "electrolysis", "compound", "element", "valency", "mole") -> "CHEMISTRY"
+            has("biology", "cell", "dna", "gene", "photosynthesis", "respiration", "plant", "human body", "organ", "neuron", "mitosis", "ecosystem", "enzyme", "protein", "digestion", "blood", "heart", "chlorophyll") -> "BIOLOGY"
+            has("history", "ancient", "empire", "civil war", "revolution", "independence", "dynasty", "king", "emperor", "president", "civilization", "medieval", "mughal", "lincoln", "gandhi") -> "HISTORY"
+            has("geography", "river", "mountain", "climate", "country", "continent", "monsoon", "state", "capital", "map") -> "GEOGRAPHY"
+            else -> "GENERAL"
+        }
+    }
+
+    /** Subject-specific whiteboard teaching structure injected into outline + chapter prompts. */
+    fun subjectStyleGuide(topic: String): String = when (detectSubject(topic)) {
+        "MATH" -> """SUBJECT STYLE — MATHEMATICS (real maths teacher whiteboard):
+- Scene flow: 1) Problem & Given values -> 2) Formula written cleanly as a "formula" item in LaTeX (e.g. x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}) -> 3) Step-by-step solution with numbered captions (1., 2., 3. ...) -> 4) Final answer highlighted in a highlight/callout text item -> 5) Quick verification or practice tip.
+- Use "formula" items for equations, "number" counters only for given/verified values, and keep each scene to one clear step. No clutter."""
+        "PHYSICS" -> """SUBJECT STYLE — PHYSICS (real physics whiteboard lesson):
+- Scene flow: 1) Concept + real-life example -> 2) Main formula in LaTeX as a "formula" item (e.g. F = m \cdot a, v = u + at, E = mc^2) -> 3) Define each variable with SI units in numbered captions -> 4) Worked numerical example (number counter items) -> 5) Diagram/icon + final takeaway.
+- Always write units (m/s, N, J, V, A, \Omega, kg). Explain the meaning of the formula in simple words."""
+        "CHEMISTRY" -> """SUBJECT STYLE — CHEMISTRY (real chemistry board):
+- Scene flow: 1) Concept -> 2) Balanced chemical equation in LaTeX as a "formula" item with \rightarrow and subscripts (e.g. 6CO_2 + 6H_2O \xrightarrow{\text{Light}} C_6H_{12}O_6 + 6O_2) -> 3) "molecule" items where relevant (H2O, CO2, O2, glucose, CH4, benzene, ethanol) -> 4) Reactants -> Conditions -> Products as 3 numbered captions -> 5) Key conditions note (temperature, catalyst, light) + takeaway.
+- Never write an unbalanced equation; mention the reaction type (combination, displacement, redox, etc.)."""
+        "BIOLOGY" -> """SUBJECT STYLE — BIOLOGY (real biology diagram lesson):
+- Scene flow: 1) Concept introduction -> 2) Labeled diagram using "bioicon" items (chloroplast, leaf, mitochondria, dna, neuron, simple_cell1, dicotseedling) -> 3) Process flow: Inputs -> Process -> Outputs in 3 numbered captions -> 4) Chemical equation in LaTeX if applicable -> 5) Key terms callout + exam-style takeaway.
+- Keep diagrams large and labels short (2-4 words)."""
+        "HISTORY" -> """SUBJECT STYLE — HISTORY (real history explainer):
+- Scene flow: 1) Hook with date range & context -> 2) "timeline" item with 4-5 verified years (format YYYY:SHORT EVENT|YYYY:SHORT EVENT|...) -> 3) "portrait" item for the key person (full name) or "map" item for the region (US, INDIA, WORLD, etc.) -> 4) Cause -> Event -> Impact three-step flow -> 5) Lasting legacy / quote takeaway.
+- Use ONLY verified dates, names and places from the Grounded Wikipedia Facts. Never guess years."""
+        "GEOGRAPHY" -> """SUBJECT STYLE — GEOGRAPHY:
+- Use "map" items (WORLD, INDIA, US, or specific country/region names), cause-effect 3-column flow, short labels, and number counters only for verified statistics. Never invent numbers."""
+        else -> """SUBJECT STYLE — GENERAL TEACHING ARC:
+- Hook -> Definition/Concept -> 3-step explanation -> Real-life example -> Summary takeaway. Highlight only 1-2 key phrases per scene; keep 60-70% canvas airy."""
     }
 
     private fun stripThinkingBlocks(raw: String): String =
@@ -647,6 +694,7 @@ object StorytellingPipeline {
             You are a Whiteboard Video Storytelling Blueprint Architect.
             Return STRICT JSON only (no markdown fences).
             $langNote
+            ${subjectStyleGuide(topicOrScript)}
 
             Schema:
             {
@@ -842,6 +890,7 @@ object StorytellingPipeline {
             You are directing Chapter ${chapter.index + 1}/${blueprint.chapters.size}: "${chapter.title}" for a ${target.seconds / 60}-minute whiteboard explainer video.
             Return STRICT JSON only (no markdown fences).
             $langRule
+            ${subjectStyleGuide(topicOrScript)}
 
             Schema:
             {

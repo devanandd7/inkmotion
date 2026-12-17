@@ -3,7 +3,7 @@
 **App:** InkMotion — AI Whiteboard Video
 **Package:** `com.primadex.drawingandstory`
 **Developer:** Primadex (`primadex.online@gmail.com`)
-**Release:** `1.0.5` (versionCode `6`)
+**Release:** `1.0.6` (versionCode `7`)
 **AAB:** `app/build/outputs/bundle/release/app-release.aab`
 **Last updated:** 2026-12-17
 
@@ -11,7 +11,14 @@
 
 ## 0. What changed
 
-### 1.0.5 (v6) — latest
+### 1.0.6 (v7) — latest
+- **Whiteboard animation upgrade:** circular portrait frame removed → hand-drawn **rectangular photo card** (rounded corners, soft shadow, left→right wipe); `circle_loop` oval highlights & TOC oval removed → translucent **marker highlighter swipe** + active-chapter accent bar + underline callouts.
+- **Real whiteboard feel:** lifted-hand travel gaps between strokes, ease-in-out per stroke, tapered marker pressure, **eraser wipe scene transitions**, subtle paper grain + vignette background.
+- **Contrast:** text auto-darkened for ≥4.5:1 contrast on white; pastel highlighter palette behind text (yellow/mint/sky/peach/pink); formula "equation card" frame.
+- **Subject-wise structure:** Math / Physics / Chemistry / Biology / History / Geography teaching templates injected into AI storyboard prompts (Given→Formula→Steps→Answer, reactants→conditions→products, timeline/portrait/map, bioicons flow, etc.).
+- **Wikipedia smart integration:** larger lead image (960px), Hindi Wikipedia grounding for Hindi voice, Wikipedia source credit footer in video, credits even when only text facts are grounded.
+
+### 1.0.5 (v6)
 - **In-UI coach-mark pointing tour** replaces the slide onboarding: dims the app, highlights the real
   UI element (spotlight) and shows a pointing info card in English + Hindi for: `≡` Menu, Wallet/Profile
   chip, `+` Files/Voice/Settings, Topic/Script input, AI Model selector, Mic/Send button, and a final
@@ -360,7 +367,7 @@ What's new in 1.0.4:
 ## 8. Pre-Production Checklist
 
 ### Build & signing
-- [x] `versionCode` = 6, `versionName` = "1.0.5"
+- [x] `versionCode` = 7, `versionName` = "1.0.6"
 - [x] Signed release AAB built with upload keystore (`keystore.properties` + `keystores/inkmotion-upload.jks`)
 - [x] `PLAYSTORE_RELEASES.md` updated (append-only)
 - [ ] Upload new AAB to Internal testing

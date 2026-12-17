@@ -987,7 +987,10 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                 // Stage 1: Rs 0 Fact Grounding (Wikipedia REST API; skips for conceptual/motivational)
                 _state.update { it.copy(loadingStatus = "Stage 1/3: Grounding facts...") }
                 val grounded = withContext(Dispatchers.IO) {
-                    FactGrounder.groundTopic(displayUserText)
+                    FactGrounder.groundTopic(
+                        topic = displayUserText,
+                        lang = if (voice.language == TtsLanguage.HINDI) "hi" else "en"
+                    )
                 }
 
                 val parsed: Story = if (isLocal) {

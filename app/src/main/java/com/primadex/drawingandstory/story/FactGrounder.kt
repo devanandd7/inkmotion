@@ -43,15 +43,23 @@ object FactGrounder {
             !lower.contains("biography") && !lower.contains("war") && !lower.contains("battle")
     }
 
-    fun groundTopic(topic: String, maxFacts: Int = 6): GroundedBrief {
+    fun groundTopic(topic: String, maxFacts: Int = 6, lang: String = "en"): GroundedBrief {
         val clean = topic.trim()
         if (clean.isEmpty() || isPurelyMotivational(clean)) {
             return GroundedBrief(topic = clean, isFactual = false)
         }
+        val preferred = lang.trim().lowercase().ifBlank { "en" }
+        if (preferred != "en") {
+            groundInLanguage(clean, preferred, maxFacts)?.let { return it }
+        }
+        return groundInLanguage(clean, "en", maxFacts)
+            ?: GroundedBrief(topic = clean, isFactual = true)
+    }
 
-        val pageTitle = resolveWikipediaTitle(clean) ?: return GroundedBrief(topic = clean, isFactual = true)
+    private fun groundInLanguage(clean: String, lang: String, maxFacts: Int): GroundedBrief? {
+        val pageTitle = resolveWikipediaTitle(clean, lang) ?: return null
         val slug = URLEncoder.encode(pageTitle.replace(' ', '_'), "UTF-8")
-        val summaryUrl = "https://en.wikipedia.org/api/rest_v1/page/summary/$slug"
+        val summaryUrl = "https://$lang.wikipedia.org/api/rest_v1/page/summary/$slug"
 
         return runCatching {
             val req = Request.Builder()
@@ -59,16 +67,20 @@ object FactGrounder {
                 .header("User-Agent", "InkMotionApp/1.0 (https://github.com/devanandd7/inkmotion)")
                 .build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use GroundedBrief(topic = clean, isFactual = true)
+                if (!resp.isSuccessful) return@use null
                 val json = JsonParser.parseString(resp.body.string()).asJsonObject
                 val extract = json.get("extract")?.asString.orEmpty().trim()
+                if (extract.isBlank()) return@use null
                 val canonicalUrl = json.getAsJsonObject("content_urls")
                     ?.getAsJsonObject("desktop")
                     ?.get("page")?.asString
-                    ?: "https://en.wikipedia.org/wiki/$slug"
+                    ?: "https://$lang.wikipedia.org/wiki/$slug"
+                // Prefer larger thumbnail for crisp whiteboard photo cards
                 val thumbUrl = json.getAsJsonObject("thumbnail")?.get("source")?.asString
+                    ?.replace(Regex("/(\\d+)px-"), "/640px-")
+                    ?: json.getAsJsonObject("originalimage")?.get("source")?.asString
 
-                val sentences = extract.split(Regex("(?<=[.!?])\\s+"))
+                val sentences = extract.split(Regex("(?<=[.!?।])\\s+"))
                     .map { it.trim() }
                     .filter { it.length > 20 }
                     .take(maxFacts)
@@ -88,16 +100,14 @@ object FactGrounder {
                     summary = extract.take(900),
                     sourceUrl = canonicalUrl,
                     imageUrl = thumbUrl,
-                    imageAuthor = "Wikimedia Commons / Wikipedia",
-                    imageLicense = "CC BY-SA / Public Domain (verify per file)"
+                    imageAuthor = "Wikipedia / Wikimedia Commons",
+                    imageLicense = "CC BY-SA 4.0 / Public Domain"
                 )
             }
-        }.getOrElse {
-            GroundedBrief(topic = clean, isFactual = true)
-        }
+        }.getOrNull()
     }
 
-    private fun resolveWikipediaTitle(query: String): String? {
+    private fun resolveWikipediaTitle(query: String, lang: String = "en"): String? {
         val cleaned = query
             .replace(Regex("(?i)\\b(explain|story of|history of|biography of|make video on|create video on|whiteboard video on)\\b"), "")
             .replace(Regex("\\s+"), " ")
@@ -105,7 +115,7 @@ object FactGrounder {
         if (cleaned.isEmpty()) return null
 
         val directSlug = URLEncoder.encode(cleaned.replace(' ', '_'), "UTF-8")
-        val directUrl = "https://en.wikipedia.org/api/rest_v1/page/summary/$directSlug"
+        val directUrl = "https://$lang.wikipedia.org/api/rest_v1/page/summary/$directSlug"
         val directHit = runCatching {
             val req = Request.Builder()
                 .url(directUrl)
@@ -123,7 +133,7 @@ object FactGrounder {
 
         return runCatching {
             val q = URLEncoder.encode(cleaned, "UTF-8")
-            val searchUrl = "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=$q&srlimit=1&format=json"
+            val searchUrl = "https://$lang.wikipedia.org/w/api.php?action=query&list=search&srsearch=$q&srlimit=1&format=json"
             val req = Request.Builder()
                 .url(searchUrl)
                 .header("User-Agent", "InkMotionApp/1.0 (https://github.com/devanandd7/inkmotion)")

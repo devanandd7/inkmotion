@@ -8,7 +8,11 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
@@ -504,9 +508,10 @@ object WhiteboardSceneBuilder {
         if (trimmed.isEmpty()) return emptyList()
 
         val box = placementBox(placement, width, height, 0.88f)
+        val inkColor = readableInk(color)
         val hasNonAscii = trimmed.any { it.code > 127 }
         if (hasNonAscii) {
-            return buildUnicodeTextReveal(trimmed, box, sizeKey, color, align, width, height)
+            return buildUnicodeTextReveal(trimmed, box, sizeKey, inkColor, align, width, height)
         }
 
         val clean = trimmed.uppercase()
@@ -568,9 +573,24 @@ object WhiteboardSceneBuilder {
             maxBoxX = max(maxBoxX, startX + lineW)
 
             if (style == "highlight") {
-                val hlY = y0 + charH * 0.54f
-                val hlColor = Color.argb(115, 250, 204, 21)
-                out.add(InkStroke(listOf(PointF(startX - 6f, hlY), PointF(startX + lineW + 6f, hlY)), hlColor, charH * 1.05f))
+                // Real highlighter-marker swash behind the text (pastel palette, dark ink stays crisp on top)
+                val marker = markerColorFor(text)
+                val hlColor = Color.argb(150, Color.red(marker), Color.green(marker), Color.blue(marker))
+                val hlY = y0 + charH * 0.55f
+                val x0 = startX - 9f
+                val x1 = startX + lineW + 11f
+                val mid = (x0 + x1) / 2f
+                out.add(
+                    InkStroke(
+                        listOf(
+                            PointF(x0, hlY + charH * 0.05f),
+                            PointF(mid, hlY - charH * 0.05f),
+                            PointF(x1, hlY + charH * 0.03f)
+                        ),
+                        hlColor,
+                        charH * 1.02f
+                    )
+                )
             }
 
             line.forEachIndexed { i, ch ->
@@ -590,7 +610,7 @@ object WhiteboardSceneBuilder {
                         PointF(px, py)
                     }
                     if (pts.size >= 2) {
-                        out.add(InkStroke(pts, color, baseW))
+                        out.add(InkStroke(pts, inkColor, baseW))
                     }
                 }
             }
@@ -604,7 +624,7 @@ object WhiteboardSceneBuilder {
                             PointF(startX + lineW * 0.5f, ulY - 1.2f),
                             PointF(startX + lineW + 2f, ulY + 1f)
                         ),
-                        color,
+                        inkColor,
                         max(1.4f, baseW * 0.72f)
                     )
                 )
@@ -612,23 +632,64 @@ object WhiteboardSceneBuilder {
         }
 
         if (style == "callout" && minBoxX < Float.MAX_VALUE && maxBoxX > minBoxX) {
-            val padX = 10f
-            val padY = 6f
-            val x1 = minBoxX - padX
-            val x2 = maxBoxX + padX
-            val y1 = minBoxY - padY
-            val y2 = maxBoxY + padY
+            // Modern whiteboard callout: accent marker bar on the left + hand-drawn underline
+            val accent = readableInk(color)
+            val x1 = minBoxX - 12f
+            val x2 = maxBoxX + 10f
+            val y1 = minBoxY - 5f
+            val y2 = maxBoxY + 7f
             out.add(
                 InkStroke(
-                    listOf(PointF(x1, y1), PointF(x2, y1), PointF(x2, y2), PointF(x1, y2), PointF(x1, y1)),
-                    color,
-                    max(1.8f, baseW * 0.85f)
+                    listOf(PointF(x1, y1), PointF(x1, y2)),
+                    accent,
+                    max(4.2f, baseW * 1.9f)
+                )
+            )
+            out.add(
+                InkStroke(
+                    listOf(
+                        PointF(x1 + 7f, y2 + 2.5f),
+                        PointF((x1 + x2) / 2f, y2 - 0.5f),
+                        PointF(x2, y2 + 1.5f)
+                    ),
+                    accent,
+                    max(2.0f, baseW * 0.9f)
                 )
             )
         }
 
         return out
     }
+
+    /** Ensures text color has strong contrast on the white whiteboard background (>= ~4.5:1). */
+    private fun readableInk(color: Int): Int {
+        fun lin(c: Int): Float {
+            val f = c / 255f
+            return if (f <= 0.03928f) f / 12.92f else ((f + 0.055f) / 1.055f).pow(2.4f)
+        }
+        var r = Color.red(color).toFloat()
+        var g = Color.green(color).toFloat()
+        var b = Color.blue(color).toFloat()
+        var lum = 0.2126f * lin(r.toInt()) + 0.7152f * lin(g.toInt()) + 0.0722f * lin(b.toInt())
+        var guard = 0
+        while (lum > 0.22f && guard < 12) {
+            r *= 0.80f; g *= 0.80f; b *= 0.80f
+            lum = 0.2126f * lin(r.toInt()) + 0.7152f * lin(g.toInt()) + 0.0722f * lin(b.toInt())
+            guard++
+        }
+        return Color.rgb(r.toInt().coerceIn(0, 255), g.toInt().coerceIn(0, 255), b.toInt().coerceIn(0, 255))
+    }
+
+    private val MARKER_PALETTE = intArrayOf(
+        0xFFFDE047.toInt(), // yellow
+        0xFF86EFAC.toInt(), // mint
+        0xFF93C5FD.toInt(), // sky
+        0xFFFDBA74.toInt(), // peach
+        0xFFF9A8D4.toInt()  // pink
+    )
+
+    private fun markerColorFor(text: String): Int =
+        MARKER_PALETTE[(text.hashCode() and 0x7fffffff) % MARKER_PALETTE.size]
 
     private fun buildUnicodeTextReveal(
         text: String,
@@ -865,13 +926,15 @@ object WhiteboardDraw {
         progress: Float,
         width: Int,
         height: Int,
-        drawHand: Boolean = true
+        drawHand: Boolean = true,
+        footerText: String? = null
     ) {
         val isSlate = false
         val isCoral = false
         val bgColor = WhiteboardSceneBuilder.backgroundColor()
         canvas.drawColor(bgColor)
         drawDotGrid(canvas, width, height, "dot_grid")
+        drawPaperTexture(canvas, width, height)
 
         if (drawing.strokes.isEmpty()) return
 
@@ -932,25 +995,57 @@ object WhiteboardDraw {
         canvas.scale(zoom * 0.96f, zoom * 0.96f)
         canvas.translate(-camCx, -camCy)
 
-        // Finish ink strokes, counters & color fills cleanly by 78% of scene time so zero counters/bullets remain unfinished
-        val drawP = (p / 0.78f).coerceIn(0f, 1f)
-        var remaining = drawing.totalLength * drawP
+        // Finish ink strokes, counters & color fills cleanly by 80% of scene time so zero counters/bullets remain unfinished
+        val drawP = (p / 0.80f).coerceIn(0f, 1f)
+        val allStrokes = drawing.strokes
+        // Natural marker motion: each stroke is preceded by a short lifted-hand travel gap.
+        val gapTotal = allStrokes.indices.sumOf { i ->
+            (if (i == 0) 0f else (24f + min(46f, allStrokes[i].length * 0.05f))).toDouble()
+        }.toFloat()
+        var remaining = (drawing.totalLength + gapTotal) * drawP
         var lastPoint: PointF? = null
         var lastColor = if (isSlate) 0xFFF8FAFC.toInt() else 0xFF1E293B.toInt()
         var stillDrawing = false
+        var transitHand: PointF? = null
+        var transitLift = 0f
+        var prevEnd: PointF? = null
+        var strokeIndex = -1
 
-        for (stroke in drawing.strokes) {
+        for (stroke in allStrokes) {
+            strokeIndex++
             if (remaining <= 0f) break
+            if (strokeIndex > 0) {
+                val gap = 24f + min(46f, stroke.length * 0.05f)
+                val from = prevEnd
+                val to = stroke.points.firstOrNull()
+                if (remaining < gap && from != null && to != null) {
+                    // Hand travels lifted through the air from previous stroke end to next start
+                    val t = 1f - (remaining / gap).coerceIn(0f, 1f)
+                    transitHand = PointF(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t)
+                    transitLift = sin(PI.toFloat() * t) * 18f
+                    remaining = 0f
+                    stillDrawing = false
+                    break
+                }
+                remaining -= gap
+                if (remaining <= 0f) break
+            }
             val len = stroke.length
             val localProgress: Float
             val fullyDrawn: Boolean
+            var partialLen = 0f
             if (len <= remaining) {
                 localProgress = 1f
                 fullyDrawn = true
                 remaining -= len
             } else {
-                localProgress = (remaining / len).coerceIn(0f, 1f)
+                val rawFrac = (remaining / len).coerceIn(0f, 1f)
+                // Ease-in-out per stroke so marker speeds up out of corners and slows naturally
+                val eased = (0.5f - 0.5f * cos(PI.toFloat() * rawFrac)).coerceIn(0.001f, 1f)
+                localProgress = eased
                 fullyDrawn = false
+                partialLen = len * eased
+                remaining = 0f
             }
 
             // Focus dimming: NEVER fade counters/stats below full opacity; keep unfocused elements readable (0.78f)
@@ -1000,7 +1095,7 @@ object WhiteboardDraw {
                         val isActive = idx == spec.activeIdx
 
                         cardPaint.color = when {
-                            isActive -> if (isSlate) Color.argb(65, 56, 189, 248) else Color.argb(28, 37, 99, 235)
+                            isActive -> if (isSlate) Color.argb(85, 56, 189, 248) else Color.argb(42, 37, 99, 235)
                             isDone -> Color.argb(26, 22, 163, 74)
                             else -> if (isSlate) Color.argb(36, 148, 163, 184) else Color.argb(18, 100, 116, 139)
                         }
@@ -1033,12 +1128,15 @@ object WhiteboardDraw {
                             }
                             canvas.drawPath(chk, checkPaint)
                         } else if (isActive) {
-                            // Animated hand-drawn oval highlight around the upcoming active chapter!
-                            val loopSweep = 360f * easeOutCubic(if (fullyDrawn) 1f else localProgress)
-                            borderPaint.color = 0xFFF59E0B.toInt()
-                            borderPaint.strokeWidth = 4f
-                            val oval = RectF(rowRect.left - 4f, rowRect.top - 3f, rowRect.right + 4f, rowRect.bottom + 3f)
-                            canvas.drawArc(oval, -90f, loopSweep, false, borderPaint)
+                            // Active chapter: accent marker bar on the left (no circle/oval)
+                            val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = spec.accentColor
+                                style = Paint.Style.FILL
+                            }
+                            canvas.drawRoundRect(
+                                RectF(rowRect.left + 7f, rowRect.top + 9f, rowRect.left + 16f, rowRect.bottom - 9f),
+                                5f, 5f, barPaint
+                            )
                         }
                     }
                     canvas.restore()
@@ -1152,13 +1250,13 @@ object WhiteboardDraw {
                 else -> {
                     strokePaint.color = if (isSlate && stroke.color == 0xFF1E293B.toInt()) 0xFFF8FAFC.toInt() else stroke.color
                     strokePaint.alpha = (255 * dimAlphaFactor).toInt()
-                    strokePaint.strokeWidth = stroke.width
+                    strokePaint.strokeWidth = if (fullyDrawn) stroke.width else stroke.width * (0.86f + 0.14f * sin(PI.toFloat() * localProgress))
                     lastColor = stroke.color
                     if (fullyDrawn) {
                         canvas.drawPath(stroke.path, strokePaint)
                         lastPoint = stroke.points.lastOrNull()
                     } else {
-                        val partial = partialStroke(stroke, remaining)
+                        val partial = partialStroke(stroke, partialLen)
                         if (partial.size >= 2) {
                             val path = Path().apply {
                                 moveTo(partial[0].x, partial[0].y)
@@ -1172,6 +1270,7 @@ object WhiteboardDraw {
             }
             canvas.restore()
 
+            prevEnd = stroke.points.lastOrNull() ?: prevEnd
             if (fullyDrawn) {
                 stillDrawing = remaining > 0f
             } else {
@@ -1181,28 +1280,50 @@ object WhiteboardDraw {
             }
         }
 
-        // Draw animated circle_loop highlight oval on active beat target
+        // Active beat highlight: translucent highlighter-marker swipe (no circle/oval)
         if (activeHighlightTarget != null && highlightLocalProgress > 0f) {
             drawing.elementBoundsMap[activeHighlightTarget]?.let { tb ->
-                val loopPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = if (isSlate) 0xFF2DD4BF.toInt() else 0xFFF59E0B.toInt()
-                    style = Paint.Style.STROKE
-                    strokeWidth = (width / 220f).coerceIn(3f, 6f)
-                    strokeCap = Paint.Cap.ROUND
+                val hlRect = RectF(tb.left - 12f, tb.top - 7f, tb.right + 12f, tb.bottom + 7f)
+                val markerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFFFDE047.toInt()
+                    alpha = 124
+                    style = Paint.Style.FILL
+                    xfermode = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
                 }
-                val oval = RectF(tb.left - 12f, tb.top - 10f, tb.right + 12f, tb.bottom + 10f)
-                canvas.drawArc(oval, -90f, 360f * easeOutCubic(highlightLocalProgress), false, loopPaint)
+                val doneW = hlRect.width() * easeOutCubic(highlightLocalProgress)
+                canvas.save()
+                canvas.clipRect(hlRect.left, hlRect.top - 4f, hlRect.left + doneW, hlRect.bottom + 4f)
+                canvas.drawRoundRect(hlRect, 16f, 16f, markerPaint)
+                canvas.restore()
             }
         }
 
         canvas.restore()
 
         // Draw real transparent marker-hand image inside the clipped frame, aligned to screen-space ink nib tip
-        if (drawHand && stillDrawing && p < 1f && lastPoint != null) {
+        if (drawHand && p < 1f) {
             val effectiveScale = zoom * 0.96f
-            val screenTipX = (lastPoint.x - camCx) * effectiveScale + (wF / 2f)
-            val screenTipY = (lastPoint.y - camCy) * effectiveScale + (hF / 2f)
-            drawWritingHand(canvas, screenTipX, screenTipY, lastColor, width, height)
+            val handScenePt = when {
+                transitHand != null -> transitHand
+                stillDrawing -> lastPoint
+                else -> null
+            }
+            if (handScenePt != null) {
+                val screenTipX = (handScenePt.x - camCx) * effectiveScale + (wF / 2f)
+                val screenTipY = (handScenePt.y - camCy) * effectiveScale + (hF / 2f) - transitLift
+                drawWritingHand(canvas, screenTipX, screenTipY, lastColor, width, height, lifting = transitHand != null)
+            }
+        }
+
+        // Optional source credit footer (e.g., Wikipedia attribution)
+        if (!footerText.isNullOrBlank()) {
+            val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(135, 71, 85, 105)
+                textSize = (width / 92f).coerceIn(10f, 16f)
+                textAlign = Paint.Align.RIGHT
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            }
+            canvas.drawText(footerText, wF - 14f, hF - 10f, footerPaint)
         }
 
         // Subtle crisp frame border so all animated whiteboard scenes stay cleanly framed
@@ -1218,6 +1339,48 @@ object WhiteboardDraw {
 
     @Volatile
     private var dotGridCache: Triple<Int, Int, Bitmap>? = null
+
+    @Volatile
+    private var paperTextureCache: Triple<Int, Int, Bitmap>? = null
+
+    /** Very subtle paper grain + soft vignette so the whiteboard looks like real paper/marker board. */
+    private fun drawPaperTexture(canvas: Canvas, width: Int, height: Int) {
+        val existing = paperTextureCache
+        val bmp = if (existing != null && existing.first == width && existing.second == height && !existing.third.isRecycled) {
+            existing.third
+        } else {
+            val fresh = Bitmap.createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            val c = Canvas(fresh)
+            val rnd = java.util.Random(20261217L)
+            val specks = ((width.toLong() * height) / 650L).toInt().coerceIn(400, 5000)
+            val speckPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            repeat(specks) {
+                val x = rnd.nextFloat() * width
+                val y = rnd.nextFloat() * height
+                val r = 0.6f + rnd.nextFloat() * 1.5f
+                speckPaint.color = if (rnd.nextBoolean()) {
+                    Color.argb(9 + rnd.nextInt(9), 120, 113, 100)
+                } else {
+                    Color.argb(7 + rnd.nextInt(7), 255, 255, 255)
+                }
+                c.drawCircle(x, y, r, speckPaint)
+            }
+            val vignette = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    width / 2f,
+                    height / 2f,
+                    max(width, height) * 0.72f,
+                    intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.argb(22, 120, 110, 95)),
+                    floatArrayOf(0f, 0.68f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), vignette)
+            paperTextureCache = Triple(width, height, fresh)
+            fresh
+        }
+        canvas.drawBitmap(bmp, 0f, 0f, null)
+    }
 
     private fun drawDotGrid(canvas: Canvas, width: Int, height: Int, theme: String = "dot_grid") {
         val existing = dotGridCache
@@ -1286,7 +1449,7 @@ object WhiteboardDraw {
         }
     }
 
-    private fun drawWritingHand(canvas: Canvas, tipX: Float, tipY: Float, inkColor: Int, width: Int, height: Int) {
+    private fun drawWritingHand(canvas: Canvas, tipX: Float, tipY: Float, inkColor: Int, width: Int, height: Int, lifting: Boolean = false) {
         val handBmp = handBitmapCache ?: return
         // Align marker nib pixel fraction (0.0024, 0.0678) directly at (tipX, tipY) inside the clipped video frame
         val destH = (height * 0.72f).coerceIn(180f, 760f)
@@ -1302,8 +1465,10 @@ object WhiteboardDraw {
             color = Color.argb(50, Color.red(inkColor), Color.green(inkColor), Color.blue(inkColor))
             style = Paint.Style.FILL
         }
-        canvas.drawCircle(tipX, tipY, max(3f, width / 260f), tipGlow)
+        if (!lifting) canvas.drawCircle(tipX, tipY, max(3f, width / 260f), tipGlow)
+        handBitmapPaint.alpha = if (lifting) 205 else 255
         canvas.drawBitmap(handBmp, null, destRect, handBitmapPaint)
+        handBitmapPaint.alpha = 255
     }
 }
 
@@ -1325,6 +1490,16 @@ class StoryAnimation(
     }
     init {
         WhiteboardDraw.ensureHandBitmap(context)
+    }
+    private val footerCredit: String? = run {
+        val cred = story.credits.orEmpty().firstOrNull {
+            it.asset.contains("wiki", true) || it.author.contains("wiki", true) ||
+                it.url.contains("wikipedia", true) || it.url.contains("wikimedia", true)
+        }
+        if (cred != null) {
+            val lic = cred.license.ifBlank { "CC BY-SA 4.0" }.take(30)
+            "Source: Wikipedia / Wikimedia Commons ($lic)"
+        } else null
     }
     val totalDurationUs: Long = sceneTotalDurationsUs.sum()
 
@@ -1373,7 +1548,53 @@ class StoryAnimation(
             return
         }
         val (idx, progress) = sceneAndProgressAt(timeUs)
-        WhiteboardDraw.drawScene(canvas, drawings[idx], progress, width, height, drawHand = progress < 1f)
+        var startUs = 0L
+        for (i in 0 until idx) startUs += sceneTotalDurationsUs.getOrElse(i) { 0L }
+        val localUs = (timeUs - startUs).coerceAtLeast(0L)
+        val transitionUs = 380_000L
+        if (idx > 0 && localUs < transitionUs && sceneDrawDurationsUs.getOrElse(idx) { 0L } > 900_000L) {
+            // Whiteboard eraser wipe transition between scenes
+            val t = (localUs.toFloat() / transitionUs.toFloat()).coerceIn(0f, 1f)
+            WhiteboardDraw.drawScene(canvas, drawings[idx - 1], 1f, width, height, drawHand = false, footerText = footerCredit)
+            val wipeX = (-width * 0.06f) + t * (width * 1.12f)
+            canvas.save()
+            canvas.clipRect(0f, 0f, wipeX.coerceAtLeast(0f), height.toFloat())
+            WhiteboardDraw.drawScene(canvas, drawings[idx], progress, width, height, drawHand = false, footerText = footerCredit)
+            canvas.restore()
+            drawBoardEraser(canvas, wipeX, width, height)
+            return
+        }
+        WhiteboardDraw.drawScene(
+            canvas,
+            drawings[idx],
+            progress,
+            width,
+            height,
+            drawHand = progress < 1f,
+            footerText = footerCredit
+        )
+    }
+
+    private fun drawBoardEraser(canvas: Canvas, x: Float, width: Int, height: Int) {
+        // Soft wipe band at the eraser edge
+        val bandW = width * 0.032f
+        val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(42, 100, 116, 139) }
+        canvas.drawRect(x - bandW, 0f, x + bandW * 0.35f, height.toFloat(), bandPaint)
+
+        val ew = width * 0.15f
+        val eh = height * 0.13f
+        canvas.save()
+        canvas.translate(x, height * 0.5f)
+        canvas.rotate(-9f)
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(42, 15, 23, 42) }
+        canvas.drawRoundRect(RectF(-ew / 2f + 8f, -eh / 2f + 12f, ew / 2f + 8f, eh / 2f + 12f), 18f, 18f, shadowPaint)
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF38BDF8.toInt() }
+        canvas.drawRoundRect(RectF(-ew / 2f, -eh / 2f, ew / 2f, eh / 2f), 16f, 16f, bodyPaint)
+        val feltPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF334155.toInt() }
+        canvas.drawRoundRect(RectF(-ew / 2f, eh * 0.08f, ew / 2f, eh / 2f), 14f, 14f, feltPaint)
+        val gripPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE0F2FE.toInt() }
+        canvas.drawRoundRect(RectF(-ew / 2f + 12f, -eh / 2f + 12f, ew / 2f - 12f, -eh * 0.16f), 8f, 8f, gripPaint)
+        canvas.restore()
     }
 
     fun renderScene(sceneIdx: Int, progress: Float, bitmap: Bitmap) {
@@ -1384,7 +1605,7 @@ class StoryAnimation(
             return
         }
         val p = progress.coerceIn(0f, 1f)
-        WhiteboardDraw.drawScene(canvas, drawing, p, width, height, drawHand = p < 1f)
+        WhiteboardDraw.drawScene(canvas, drawing, p, width, height, drawHand = p < 1f, footerText = footerCredit)
     }
 }
 

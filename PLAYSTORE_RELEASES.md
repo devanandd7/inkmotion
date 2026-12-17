@@ -48,3 +48,10 @@ Added first-launch Terms & Privacy consent, media permission prompt, and bilingu
 - **Date:** 2026-12-17
 - **Release Notes:**
 Replaced slide onboarding with in-UI coach-mark pointing tour (spotlights real buttons with English + Hindi tips). Security hardening: removed DeepSeek API key and MongoDB credentials from release builds, disabled app data backup.
+
+## Release: 1.0.6
+- **Version Code:** `7`
+- **Track:** Production (promote / upload)
+- **Date:** 2026-12-17
+- **Release Notes:**
+Whiteboard animation upgrade: rectangular photo cards replace circular portrait frames, marker highlighter swipes replace oval circle highlights, natural hand travel and eased strokes, eraser wipe scene transitions, paper-grain background, higher-contrast text, subject-wise teaching structure for Math, Physics, Chemistry, Biology and History, and richer Wikipedia image/fact/source credit integration.
