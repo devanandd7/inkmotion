@@ -13,7 +13,7 @@
 | 3 | Unit tests | ✅ Done | 18/18 tests pass |
 | 4 | Whiteboard style | ✅ Done | Every generated video uses the same clean style as Abraham Lincoln v2 demo |
 | 5 | Highlight markers | ✅ Removed | No yellow highlight box / no dimming anywhere (old saved videos too) |
-| 6 | New demo | ✅ Done | 14-scene "History 3m: Lincoln (v2)" demo added |
+| 6 | Demos row fixed | ✅ Done | 2 demos only: History 3m: Lincoln + Photosynthesis (responsive layout) |
 | 7 | First-launch Terms & Privacy consent | ✅ Done | User must tick "I agree" before using app |
 | 8 | File & media permission prompt | ✅ Done | Asks nicely on first launch |
 | 9 | How-to-use tour | ✅ Done | Coach marks point at real buttons (English + Hindi) |
@@ -44,7 +44,7 @@ What's new in 1.0.7:
 • Real Wikipedia photos and portraits used more often
 • Timeline Recap and Your Turn ending scenes
 • More readable frames; moving highlight markers removed
-• New Abraham Lincoln (v2) 14-scene demo to compare styles
+• Fixed Demos bar layout on home screen
 ```
 
 ### 2.2 RevenueCat Dashboard (check once)

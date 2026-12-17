@@ -22,6 +22,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1765,6 +1767,7 @@ fun InkMotionGeminiApp() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GeminiWelcomeScreen(
     onPickTopic: (String) -> Unit,
@@ -1805,16 +1808,20 @@ private fun GeminiWelcomeScreen(
         )
         Spacer(Modifier.height(18.dp))
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            maxItemsInEachRow = 2
         ) {
             DemoPreset.entries.forEach { preset ->
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = SurfacePill,
                     border = BorderStroke(1.dp, BorderSubtle),
-                    modifier = Modifier.clickable { onPickDemo(preset) }
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .clickable { onPickDemo(preset) }
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),

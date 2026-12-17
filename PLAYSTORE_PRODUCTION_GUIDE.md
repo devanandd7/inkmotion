@@ -14,7 +14,7 @@
 ### 1.0.7 (v8) — latest
 - **Abraham Lincoln v2 storyboard style for every generated video** (DeepSeek cloud, offline Gemma and single-shot fallback): layout rotation `3-col-flow` / `2-panel` / `2x2-grid` / `wide-visual` (never the same layout twice in a row), `lg` + `highlight` ALL-CAPS scene headline, `sm` + `bold` captions with fixed v2 colours, `sm` + `callout` bottom takeaway, `md` + `callout` right panel, real Wikipedia photo/portrait cards, **Timeline Recap** (`QUICK RECAP` + timeline) and **Your Turn** (`openmoji:thinking-face`) ending scenes.
 - **Highlight-beat feature removed completely:** generated JSON has no `beats`, `highlightTarget`, `highlightWord`, `anim`, `id` or `camera`; renderer no longer draws yellow marker swipes or dims other elements, so even old saved videos render clean.
-- **Demo 2 added:** bundled `demos/abraham_lincoln_story_2.json` (14 scenes) as `History 3m: Lincoln (v2)` to compare with Demo 1.
+- **Demo 2 removed:** the temporary comparison demo (`History 3m: Lincoln (v2)`) and its bundled `demos/abraham_lincoln_story_2.json` are no longer shipped; the Demos row has 2 responsive pills (History 3m: Lincoln, Photosynthesis).
 - **JSON output matches the v2 demo shape:** fixed colour rules (3-col-flow captions `#2563EB / #059669 / #7C3AED` + `#1E293B` bottom; 2x2-grid `#2563EB / #059669 / #1E293B / #DC2626` left-aligned; icons/photos/portraits carry no colour; map/timeline `#2563EB`; arrows `#64748B`).
 
 ### 1.0.6 (v7)
@@ -370,7 +370,7 @@ What's new in 1.0.7:
 • Real Wikipedia photos and portraits used more often
 • Timeline Recap and Your Turn ending scenes
 • More readable frames; moving highlight markers removed
-• New Abraham Lincoln (v2) 14-scene demo to compare styles
+• Fixed Demos bar layout on home screen
 ```
 
 ---

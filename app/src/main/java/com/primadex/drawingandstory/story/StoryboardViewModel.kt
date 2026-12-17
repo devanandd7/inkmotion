@@ -154,7 +154,6 @@ fun coerceDurationForModel(modelId: String, requested: DurationPreset): Duration
 
 enum class DemoPreset(val title: String, val subtitle: String) {
     HISTORICAL_3M("History 3m: Lincoln", "3-min Historical Demo (Portraits, Maps & Timeline)"),
-    HISTORICAL_3M_V2("History 3m: Lincoln (v2)", "14-scene expanded version — compare with Demo 1"),
     PHOTOSYNTHESIS("Photosynthesis", "Bioicons + Chem Molecules + LaTeX Equation")
 }
 
@@ -555,12 +554,6 @@ class StoryboardViewModel(application: Application) : AndroidViewModel(applicati
                     // Prefer the editable JSON asset (assets/demos/abraham_lincoln_story.json),
                     // fall back to the built-in Kotlin story if parsing fails.
                     loadBundledDemoStory("demos/abraham_lincoln_story.json") ?: buildEnglishLincoln3MinDemo()
-                }
-            DemoPreset.HISTORICAL_3M_V2 ->
-                if (voice.language == TtsLanguage.HINDI) {
-                    buildHindiLincoln3MinDemo()
-                } else {
-                    loadBundledDemoStory("demos/abraham_lincoln_story_2.json") ?: buildEnglishLincoln3MinDemo()
                 }
             DemoPreset.PHOTOSYNTHESIS ->
                 if (voice.language == TtsLanguage.HINDI) buildHindiPhotosynthesisDemo() else buildEnglishPhotosynthesisDemo()
